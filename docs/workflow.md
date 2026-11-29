@@ -34,7 +34,7 @@ git ls-remote origin        # 必须看到 refs/heads/main 才算通
 
 > **历史教训（仍然有用）**：首次 push 之前，远程 `size=0`、`pushed_at` 等于创建时间，clone 只会得到「空仓库 + 一条 warning」。如果现在看到 `warning: You appear to have cloned an empty repository`，**不是"仓库还没建好"，而是 remote 地址写错或权限不足**——先 `git remote -v` 核对地址。
 >
-> 另一条：GitHub 已停用密码认证。若 `git push` 弹出 `Username for 'https://github.com'` 并要求密码，输什么都没用。本项目已把 remote 切到 SSH（`git@github.com:...`），组员 clone 用 https 也可以，但**推送一律用 SSH**。
+> 另一条：GitHub 已停用**账号密码**认证。若 `git push` 弹出 `Username for 'https://github.com'` 并要求输密码，输什么都没用——要么换 SSH key，要么用 **HTTPS + PAT**（Fine-grained token，仅 `Contents: Read and write`，有效期 30 天，交给系统凭据管理器保存）。本项目 remote 现为 SSH，**但 HTTPS + PAT 是同样合法的推送方式**，"必须 SSH"不成立。
 
 
 ---
@@ -220,29 +220,29 @@ analyze.sh 增加按小时请求趋势，输出到 report.md 的第 6 节。
 
 评审只看三件事：**能不能跑、会不会影响别人、有没有编造的数字**。代码风格不阻塞合并，别在缩进上纠结。
 
-### 5.3 被保护的分支（实测规则，2026-11-24）
+### 5.3 被保护的分支（按 2026-11-29 API 复核）
 
-`main` 上的 ruleset 实际行为：
+`main` 上的规则集 `main-protection`：包含 **deletion / non_fast_forward / pull_request** 三条规则，要求 1 个批准、push 后旧批准作废、review 对话必须解决；**`bypass_actors` 为空**，即没有任何账号（含组长）在规则层面可绕过。
 
 | 角色 | 能否直推 `main` | 说明 |
 |---|---|---|
 | 组员 | **不能** | 被拒，必须走 PR，且要有 1 名有写权限的人批准 |
-| 组长（在 bypass list 里） | 能 | 但**优先也走 PR**，只在基线期赶进度或紧急修复时直推 |
+| 组长（仓库所有者） | **不能** | 不在 bypass 名单里（名单为空）；组长自己的 PR 必须由组员批准 |
 
-组员直推时会看到：
+组员（或任何人）直推时会看到：
 
 ```text
 remote: error: GH013: Repository rule violations found for refs/heads/main.
 remote: - Changes must be made through a pull request.
 ```
 
-组长直推时会看到 `Bypassed rule violations`，这是 bypass 生效的正常提示，不是错误。
+> 这条 GH013 是**历史记录**，不是当前规则的证明；当前规则以上面这次 API 复核为准。若组长此后调整了规则集，须在 ISSUE 里留记录并同步本表。
 
 三个提醒：
 
-1. **不要在网页上点「Update branch」以外的任何改写操作**，也别对 `main` 用 `--force`；
-2. 组员的 PR 卡在 `Review required` 是**正常状态**，等组长批；不要自己去改仓库设置；
-3. 组长**不能批准自己的 PR**（GitHub 硬限制），所以组长自己的改动要么直推（bypass），要么找一名组员批准——这也是让组员参与评审、留下真实 review 记录的机会，答辩时用得上。
+1. **不要在网页上点「Update branch」以外的任何改写操作**，也别对 `main` 用 `--force`（规则已拦，纪律同样禁止）；
+2. 组员的 PR 卡在 `Review required` 是**正常状态**，等批准；不要自己去改仓库设置；
+3. 组长**不能批准自己的 PR**（GitHub 硬限制），且没有 bypass 通道——所以**组长自己的改动也必须找一名组员批准**。这不是麻烦，是让组员留下真实 review 记录的机会，答辩时用得上。
 
 
 ---

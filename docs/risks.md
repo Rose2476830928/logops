@@ -38,13 +38,13 @@
 | R9 | `.env` 被重复执行覆盖 | `init.sh` 没有存在性判断，或每次无条件重写密码 | 已有数据卷的密码与新 `.env` 不一致 → db 连不上；验收项 2「连跑两次不改 .env」失败 | 存在即整体跳过；模板新增字段时**只警告缺字段、不自动改**；验证：连跑两次后 `sha256sum .env` 不变 |
 | R10 | 密码进入仓库 | 把真实密码写进 `.env.example`、脚本或镜像 | 课程第 9 节：**一旦提交即视为不合格**；public 仓库永久留痕，删文件也没用 | 模板只留 `DB_PASSWORD=` 空占位；`init.sh` 随机生成 + `chmod 600`；`.gitignore` 拦截；验证：`git diff --cached \| grep -i 'password='` 只应看到空值 |
 | R20 | 可选命令不存在被 `pipefail` 传成 127 | 写 `sc=$(shellcheck --version \| awk ...)` 而该命令未安装 | `set -e` 下整条管道返回 127，脚本在"看起来成功了"的位置**静默退出**，后续步骤全部跳过。**本轮实测踩中**：`init.sh` 生成 `.env` 后直接 exit 127，环境报告没写出来 | 先用 `command -v` 判断再调用，或 `( cmd \|\| true ) \| ...` 兜底；验证：`bash -c 'set -euo pipefail; x=$(not_exist \| cat); echo $?'` 应看到非 0 并确认已被捕获 |
-| R21 | `trap ... EXIT` 的清理函数覆盖退出码 | `cleanup() { rm -rf "$TMPD"; }` 配 `trap cleanup EXIT`，而 `rm` 因权限、路径策略或安全软件失败 | 脚本**明明成功却返回 1**：产物齐全、日志无错，测试却全线飘红，排查方向完全跑偏。**本轮实测**：`analyze.sh` 的 4 个用例因此假失败，真实原因是环境的 safe-delete 拦截了 `rm` | `cleanup` 末尾 `return 0`，`rm` 加 `\|\| true`；验证：故意让清理步骤失败（指向受限路径），`echo $?` 仍应为 0 |
+| R21 | `trap ... EXIT` 与退出码的关系被误判 | `cleanup() { rm -rf "$TMPD"; }` 配 `trap cleanup EXIT`，而 `rm` 因权限、路径策略或安全软件失败 | 脚本**明明成功却返回非 0**，产物齐全、日志无错，测试却全线飘红，排查方向完全跑偏。**2026-11-29 修正机制**：bash 里 EXIT trap 的"返回值"**不**覆盖脚本退出码（实测 `trap 'return 5' EXIT; exit 0` → 0；`exit 3` → 3），真正的机制是 **`set -e` 在 trap 执行期间仍生效**，trap 内某条命令失败会让整个脚本以该失败码退出（实测 `set -e; trap 'false' EXIT; exit 0` → 1）；只有 trap 里显式 `exit N` 才会改退出码 | 清理动作加 `\|\| true`（这才是关键），`cleanup` 末尾 `return 0` 只让函数返回值可预期；验证：`bash -c 'set -e; f(){ false; }; trap f EXIT; exit 0'; echo $?`。附注：本轮在同一环境（safe-delete 拦截 `rm`）复跑 M2，32 项全过且退出码 0，**说明"trap 覆盖退出码导致 4 个用例假失败"的旧归因不成立**，当时的真实原因无留存证据，保留待复现 |
 
 ## C 容器与编排类
 
 | 编号 | 风险点 | 触发场景 | 影响范围 | 规避方式 / 验证 |
 |---|---|---|---|---|
-| R11 | 日志不落盘 / 只读挂载 | ① 照抄课程骨架 `- ./data/logs:/var/log/nginx:ro`；② 不挂载直接 `docker run` | ① `:ro` 下 nginx 无法 `open() access.log`，容器启动即退出，`compose ps` 显示 `Exited`，连带验收项 7/9/10 全挂；② **官方 nginx 镜像里 `access.log` 是指向 `/dev/stdout` 的符号链接**（本轮实测），不挂载时日志只进 `docker logs`，`data/logs` 永远是空的 | 去掉 `:ro`；`init.sh` 把日志目录设为 777（取舍见 R14）；落盘必须靠 compose 挂载覆盖 `/var/log/nginx` 整个目录；验证：`docker compose up -d` 后 `ps` 不是 `Exited`，且 `data/logs/access.log` 有内容 |
+| R11 | 日志不落盘 / 只读挂载 | ① 照抄课程骨架 `- ./data/logs:/var/log/nginx:ro`；② 不挂载直接 `docker run` | ① `:ro` 下 nginx 无法 `open() access.log`，容器启动即退出，`compose ps` 显示 `Exited`，连带验收项 7/9/10 全挂；② **官方 nginx 镜像里 `access.log` 是指向 `/dev/stdout` 的符号链接**（本轮实测），不挂载时日志只进 `docker logs`，`data/logs` 永远是空的 | 去掉 `:ro`。落盘方式**不止一种**（2026-11-29 修正：原文"必须覆盖整个目录"过强）：A 挂整个 `/var/log/nginx`（本项目选定）/ B 只挂单个文件（宿主文件须预先存在，否则 docker 建同名目录 → `Is a directory`）/ C 改 `access_log` 到子目录再挂子目录 / D 保留 stdout 用 logging driver 收集。四者代价不同，见 `docs/PROJECT_SPEC.md` 9.2。验证：`docker compose up -d` 后 `ps` 不是 `Exited`，且 `data/logs/access.log` 有内容 |
 | R24 | 健康检查污染访问日志 | healthcheck 直接打 `/`，而该 location 没关日志 | 每 10 秒一条探活记录，一天 8640 条伪请求。`analyze.sh` 算出的总访问量、TOP URL、状态分布全部虚高，报告数字与"真实用户访问"不符。**本轮实测**：未加 `/healthz` 前，日志里能看到 `"GET / HTTP/1.1" ... "Wget"` | 单独开 `location = /healthz { access_log off; return 200; }`，healthcheck 打这个路径；验证：`docker logs <c> \| grep -c healthz` 应为 0，该断言已进 `tests/run-tests.sh` 的 M3 节 |
 | R12 | 非 root 进程绑定 80 端口 | `USER nginx` + `conf` 里 `listen 80` | 容器启动报 `bind() to 0.0.0.0:80 failed (13: Permission denied)` | 容器内 `listen 8080`，compose 里 `${WEB_PORT}:8080`；验证：`docker logs` 无 permission denied，`exec whoami` 非 root |
 | R13 | healthcheck 用的工具镜像里没有 | 用 `nginx:latest`（Debian 基础）配 `curl -f` 做健康检查 | 检查永远失败 → 一直 `unhealthy` → 验收项 9 失败，且 `deploy.sh` 的等待会超时回滚 | 选 `nginx:1.27-alpine`（自带 busybox `wget`）；验证：`docker exec <c> wget -qO- http://127.0.0.1:8080/` 有输出 |
@@ -78,7 +78,7 @@
 | `tests/run-tests.sh` | **已验证通过** | 32 项断言全过；支持 `./tests/run-tests.sh m1\|m2` 分节跑 |
 | `/mnt` 路径告警（R2） | 已实现、未触发 | case 分支已用 `/mnt/d/…`、`/home/…`、`/d/…` 三个样本验证匹配正确；真实触发需在 WSL 的 `/mnt/d` 下运行 |
 | 缺字段提示（R9） | 已实现、未验证 | 需要人工从 `.env` 删掉一行才能测，留给 WSL 环境补测 |
-| R11–R15 | 尚未涉及 | 属 D4–D6 的实现范围，实现时逐条对照本表 |
+| R11–R15 | 尚未涉及 | 属 M4/M5 的实现范围（12-01 之后），实现时逐条对照本表 |
 
 ### M2 零误差验证明细（2026-11-24）
 
