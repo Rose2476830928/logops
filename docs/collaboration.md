@@ -139,7 +139,7 @@ Settings → Rules → Rulesets → New branch ruleset，Target `main`：
 | 提交身份 | `git config user.email` 用**各自常用邮箱** | 提交历史里看不出是谁写的，教师问"这个模块谁负责"时无法回答 |
 | 换行符 | Windows 组员设 `git config --global core.autocrlf input` | `.sh` 被存成 CRLF，到 Ubuntu 上报 `bash\r: No such file` |
 
-> 仓库当前**远程仍为空**（`git ls-remote origin` 无输出），组长需先 `git push -u origin main`，否则组员 clone 下来是空的。判断依据与处理见 `docs/workflow.md` 第 1 节。
+> 仓库远程**已有 `main`**（`refs/heads/main` = `596cc51`，2026-11-29 核实），组员可直接 clone。若 clone 得到空仓库，按 `docs/workflow.md` 第 1 节核对 remote 地址与邀请状态。
 
 ---
 
@@ -226,7 +226,7 @@ Settings → Rules → Rulesets → New branch ruleset，Target `main`：
 ```text
 谁能直推 main       → 没有人（含组长）
 谁能改仓库设置       → 只有组长
-组员能做什么         → 推自己分支 + 开 PR + 合并被批准的自己 PR
+组员能做什么         → 推自己分支 + 开 PR（**不自行合并**，等组长按节点合并）
 评审找谁            → 模块负责人；跨模块找组长
 认证方式            → SSH（Linux）/ GitHub Desktop（Windows）
 邮箱用哪个          → 各自常用邮箱（不改别名）；commit 会公开作者信息，别在文件里写字号
