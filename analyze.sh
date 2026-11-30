@@ -108,7 +108,9 @@ calc_core() {
             for (x in ips) u++
             ph = "-"; pc = 0
             for (h in hour) {
-                if (hour[h] > pc) { pc = hour[h]; ph = h }
+                # 同分时取小时数值最小者（D-04）：哈希遍历顺序在 gawk/mawk 上不同，
+                # 单纯 hour[h] > pc 会让峰值小时随 awk 实现而漂移
+                if (hour[h] > pc || (hour[h] == pc && h < ph)) { pc = hour[h]; ph = h }
             }
             printf "%d %d %d %d %d %d %d %s %d\n", total + 0, bad + 0, u + 0, s2 + 0, s3 + 0, s4 + 0, s5 + 0, ph, pc + 0
         }')"
@@ -123,8 +125,8 @@ calc_details() {
             if ($7 != "") url[$7]++
             st[$9]++
             if ($9 ~ /^5[0-9][0-9]$/) e5[$7]++
-        }
-        NF >= 4 {
+            # 小时统计必须复用与 calc_core 一致的坏行判定（D-04）：
+            # 原来单独用 NF >= 4 会把坏行也算进小时表，导致小时表与峰值结论互相矛盾
             n = split($4, t, ":")
             if (n >= 2 && t[2] ~ /^[0-9][0-9]$/) hr[t[2]]++
         }

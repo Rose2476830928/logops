@@ -151,6 +151,19 @@ if want m2 || want all; then
         assert_eq "坏行场景退出码" 0 "$?"
         assert_eq "坏行场景总请求数" 2 "$(csv_val "$OUT_B/summary.csv" total_requests)"
         assert_eq "坏行计数" 1 "$(csv_val "$OUT_B/summary.csv" unparsed_lines)"
+
+        # D-04 回归：坏行不得污染小时表——坏行所在小时恰好独占最大值时，
+        # 旧代码（NF>=4 单独判定）会算出小时表最大值 2 与峰值 1 的矛盾报告
+        printf '%s\n' \
+            '1.1.1.1 - - [24/Nov/2026:10:00:00 +0800] "GET /a HTTP/1.1" 200 100 "-" "UA"' \
+            '1.1.1.1 - - [24/Nov/2026:12:00:00 +0800] "GET /x HTTP/1.1" 20000 1 "-" "UA"' \
+            '2.2.2.2 - - [24/Nov/2026:12:30:00 +0800] "GET /x HTTP/1.1" abc 1 "-" "UA"' \
+            > "$TMP/d04.log"
+        OUT_D4="$TMP/m2d4"; mkdir -p "$OUT_D4"
+        ./analyze.sh --log "$TMP/d04.log" --top 3 --out "$OUT_D4" >/dev/null 2>&1
+        assert_eq "D-04 场景退出码" 0 "$?"
+        max_hr="$(awk -F'|' '/^## 5 按小时/ {f=1; next} f && $2 ~ / *[0-9][0-9]:00 */ {gsub(/ /, "", $3); if ($3+0 > m+0) m=$3} END {print m+0}' "$OUT_D4/report.md")"
+        assert_eq "D-04 小时表最大值等于峰值次数" "$(csv_val "$OUT_D4/summary.csv" peak_hour_count)" "$max_hr"
     fi
 fi
 
