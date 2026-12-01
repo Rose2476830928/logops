@@ -25,7 +25,7 @@
 | NEW-scripts-a-1 | 演示数据来源：打一次 `/` 还是复制样例日志 | 建议现场用 `deploy.sh` 打一次 `/` 产生真实访问日志，不复制样例日志。报告里的六类指标必须能从 `data/logs/access.log` 复算出来，用样例日志会让数字和现场脚本脱节。演示前确认 `/healthz` 的 `access_log off` 仍生效，避免探活污染统计。 | 报告里的六类指标来源不一致，现场演示与文档数字对不上 | 组长 Rose + 测试与文档 zww |
 | NEW-scripts-a-2 | SPEC §7 把 `--no-build` / `--timeout` 标为 PROPOSED，`02-scripts-a.md` §6 写死「本轮不做」；请确认是否维持 | 建议维持本轮不做。`--no-build` / `--timeout` 在 `PROJECT_SPEC.md` §7 仍是 PROPOSED，`02-scripts-a.md` §6 已写死本轮不做；本轮先把默认路径和失败回滚跑通，加参数要同步改决策表、`AGENTS.md` 命令表、README 和测试，收益不抵口径扩散成本。确实要加就另开 Issue，排到 12-05 功能冻结前。 | 若放开，要同步 SPEC 决策表、AGENTS.md 命令表、README 与本轮测试 | 组长 Rose 裁决 |
 | NEW-scripts-a-3 | cron 是否由 `deploy.sh` 自动安装 | 只打印命令，不自动装 | 越界到「数据与巡检」的 `conf/crontab`，且 cron 需绝对路径与 `%` 转义 | 数据与巡检 rxa + 脚本 A |
-| D-06（联动） | `data/logs` 权限方式：777 还是 chown 101 | 本轮不改 `init.sh:81` 的 777，等 zy 的 compose 挂载口径定后统一处理 | 同机任意用户可写日志目录；提前改成 chown 101 可能与挂载方式冲突 | 容器与镜像 zy + 脚本 A |
+| D-06（联动） | `data/logs` 权限方式：777 还是 chown 101 | zy 已确认 compose 挂整个 `/var/log/nginx`、rw；本轮不改 `init.sh:81` 的 777，`chown 101` 属跨模块，后续统一处理 | 同机任意用户可写日志目录；提前改成 chown 101 可能与挂载方式冲突 | 容器与镜像 zy（已确认）+ 脚本 A |
 ## 4 验证证据
 
 ```bash
