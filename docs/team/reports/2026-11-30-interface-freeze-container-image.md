@@ -16,7 +16,7 @@
 | # | 步骤 | 判定命令 | 期望 | 依赖 |
 |---|---|---|---|---|
 | 1 | 写 compose.yml 骨架 | `docker compose config >/dev/null && echo config-OK` | 退出 0、stderr 无 version warning | D-08 |
-| 2 | 起服务 | `docker compose up -d` → `docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web)"` | 输出 healthy；`wc -l data/logs/access.log` ≥ 1 | 步骤1 |
+| 2 | 起服务 | `docker compose up -d` → `docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web)"` → `curl -s "http://localhost:${WEB_PORT}/" >/dev/null` | 输出 healthy；curl 之后 `wc -l data/logs/access.log` ≥ 1 | 步骤1 |
 | 3 | 三级重启 | `docker compose restart` → `down`+`up -d` → `sudo systemctl restart docker` | 三次后容器自动回来、日志行数不减 | 步骤2 |
 | 4 | 复测体积 | `docker images logops-web:${IMAGE_TAG} --format '{{.Size}}'` | 实测 < 300MB，替换 73.7MB 旧记录 | 步骤1 |
 
@@ -43,23 +43,21 @@ grep -c '^version:' compose.yml
 ```
 
 ```text
-3:#   1. listen 8080（非 root 不能绑 1024 以下端口）
-5:#   3. 各类 temp_path 放 /tmp（/var/cache/nginx 非 root 不可写）
+3:# 1. listen 8080（非 root 不能绑 1024 以下端口）
+5:# 3. 各类 temp_path 放 /tmp（/var/cache/nginx 非 root 不可写）
 8:pid /tmp/nginx.pid;
-19:    client_body_temp_path /tmp/client_body;
-20:    proxy_temp_path       /tmp/proxy;
-21:    fastcgi_temp_path     /tmp/fastcgi;
-22:    uwsgi_temp_path       /tmp/uwsgi;
-23:    scgi_temp_path        /tmp/scgi;
-36:        listen 8080;
-46:        # 健康检查专用路径：必须 access_log off，否则每 10 秒一次的探活
-49:            access_log off;
-
+19: client_body_temp_path /tmp/client_body;
+20: proxy_temp_path /tmp/proxy;
+21: fastcgi_temp_path /tmp/fastcgi;
+22: uwsgi_temp_path /tmp/uwsgi;
+23: scgi_temp_path /tmp/scgi;
+36: listen 8080;
+46: # 健康检查专用路径：必须 access_log off，否则每 10 秒一次的探活
+49: access_log off;
 28:# 注意：官方 nginx 镜像里 /var/log/nginx/access.log 是指向 /dev/stdout 的符号链接，
 33:USER nginx
 35:EXPOSE 8080
 39:HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-
 compose.yml 尚未创建
 ```
 
@@ -69,7 +67,7 @@ compose.yml 尚未创建
 |---|---|
 | 非 root 三处配套、/healthz 关日志、HEALTHCHECK 语义 | ①已验证通过（读代码 + 行号） |
 | D-08 服务名 web / 端口 8080 | ①已验证通过（已冻结） |
-| 环境：47 项测试全过、init.sh 幂等、Docker 可用 | ①已验证通过（11-29 实测） |
+| 环境：47 项测试全过、init.sh 幂等、Docker 可用 | ②已实现未充分验证（11-29 实测，本报告第 4 节未附命令输出；若要标①须补 `./tests/run-tests.sh; echo "exit=$?"` 的真实输出） |
 | 镜像体积 < 300MB | ②已实现未充分验证（73.7MB 为 11-26 旧记录，本轮未复测） |
 | compose.yml config 零 warning、healthy、日志落盘、三级重启 | ③尚未实现（文件未创建） |
 | D-05 / D-06 / D-09 / NEW-container-image-1 | ④设计待裁决 |
