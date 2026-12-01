@@ -9,6 +9,7 @@ LINES=100000
 DAYS=2
 OUT=""
 SEED=20261130   # 固定种子：保证两次生成逐行一致，便于 10 万行零误差核对
+: "$SEED"       # TODO(M5-impl): 生成逻辑落地后删除本行
 
 usage() {
     cat <<'EOF'
@@ -45,7 +46,7 @@ parse_args() {
 #                 日期按天轮换、小时跨多时段，保证多日期多小时分布。
 gen_one_line() {
     local idx="$1" day="$2" hour="$3"
-    :
+    : "$idx" "$day" "$hour"   # TODO(M5-impl): 生成逻辑落地后删除本行
 }
 
 main() {

@@ -35,8 +35,10 @@ EOF
 # 从 .env 读入阈值与服务名；文件缺失时用上面的默认值并警告，不报错退出。
 load_env() {
     if [[ -f "$ENV_FILE" ]]; then
+        set -a
         # shellcheck disable=SC1090
-        set -a; . "$ENV_FILE"; set +a
+        . "$ENV_FILE"
+        set +a
         DISK_THRESHOLD="${DISK_THRESHOLD:-80}"
         MEM_THRESHOLD="${MEM_THRESHOLD:-90}"
         WEB_SERVICE="${WEB_SERVICE:-web}"
