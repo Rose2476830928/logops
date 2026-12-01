@@ -230,7 +230,7 @@ write_report() {
         printf '## 3 状态码分布\n\n'
         printf '| 状态码 | 次数 | 占比 |\n|---|---|---|\n'
         ts=0
-        while IFS=$'\t' read -r cnt u; do
+        while IFS=$'\t' read -r u cnt; do
             ts=$((ts + 1))
             printf '| %s | %s | %s%% |\n' "$u" "$cnt" "$(pct "$cnt" "$TOTAL")"
         done < "$TMPD/status.tsv"

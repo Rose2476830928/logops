@@ -122,6 +122,18 @@ if want m2 || want all; then
         assert_eq "report TOP 表行数" 5 "$(awk '/## 2 TOP/,/## 3 状态码/' "$OUT/report.md" 2>/dev/null | grep -c '^| [0-9]')"
         assert_eq "report 小时行数" 4 "$(awk '/## 5 按小时/,0' "$OUT/report.md" 2>/dev/null | grep -c '^| [0-9][0-9]:00')"
 
+        # D-02 回归断言：状态码分布表的列序（表头 + 首行三列语义）
+        assert_eq "report 第3节表头" "| 状态码 | 次数 | 占比 |" "$(grep -m1 '^| 状态码' "$OUT/report.md")"
+        d2_row="$(awk -F'|' '/^## 3 状态码分布/ {f=1; next} f && $2 ~ / *[0-9]+ *$/ {print; exit}' "$OUT/report.md")"
+        d2_code="$(printf '%s\n' "$d2_row" | awk -F'|' '{gsub(/ /, "", $2); print $2}')"
+        d2_cnt="$(printf '%s\n' "$d2_row" | awk -F'|' '{gsub(/ /, "", $3); print $3}')"
+        d2_pct_int="$(printf '%s\n' "$d2_row" | awk -F'|' '{gsub(/ /, "", $4); sub(/\..*/, "", $4); sub(/%/, "", $4); print $4}')"
+        if [[ "$d2_code" =~ ^[0-9][0-9][0-9]$ && "$d2_cnt" -le "$(csv_val "$CSV" total_requests)" && "$d2_pct_int" -le 100 ]]; then
+            ok "report 第3节首行三列语义（状态码三位数 / 次数≤总数 / 占比≤100）"
+        else
+            bad "report 第3节首行三列语义（状态码三位数 / 次数≤总数 / 占比≤100）" "| 状态码 | 次数 | 占比 | 的合理取值" "$d2_row"
+        fi
+
         # .gz 输入必须与明文结果完全一致（summary.csv 不含路径信息，可比整文件）
         gzip -c "$LOG" > "$TMP/tiny.log.gz"
         OUT_GZ="$TMP/m2gz"; mkdir -p "$OUT_GZ"
