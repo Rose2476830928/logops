@@ -71,20 +71,22 @@ port_in_use() {
     return 1
 }
 
-# 容器内 nginx 以 UID 101 运行。判"能否写"要看三件事，不能只看 other 位：
-# 属主就是 101 时 owner 位够用（nginx 自己创建的 access.log 就是 101:644，属主可写）；
-# 属主不是 101 时才需要 other 写位。判错的代价是把正常文件拦下来（DEV-008）。
+# 容器内 nginx 以 UID 101 运行。要判的是"nginx 要写的两个文件"能否写：
+#   access.log / error.log（conf/nginx.conf:9 与 :28）
+# 不能把 data/logs/*.log 全扫一遍——alert.log、cron-check.log、deploy-fail.log 都是宿主脚本
+# 自己写的，属主是运行部署的人，容器根本不需要写它们，误拦会让第二次部署直接失败（DEV-008）。
+# 判"能否写"也不能只看 other 位：属主就是 101 时 owner 位够用（nginx 自建的 access.log 是 101:644）。
 check_log_perm() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
     local f mode uid
-    for f in "$LOG_DIR"/*.log; do
+    for f in "$LOG_DIR/access.log" "$LOG_DIR/error.log"; do
         [[ -e "$f" ]] || continue
         mode="$(stat -c '%a' "$f" 2>/dev/null || true)"
         uid="$(stat -c '%u' "$f" 2>/dev/null || true)"
         [[ -n "$mode" && -n "$uid" ]] || continue
         [[ "$uid" == "$WEB_UID" ]] && continue          # 属主是容器用户，owner 位生效
         if (( (8#$mode & 8#002) == 0 )); then
-            die "前置" "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，容器内 nginx(${WEB_UID}) 无法写入。修复：chmod 666 ${LOG_DIR#"$REPO_ROOT"/}/*.log 后重跑"
+            die "前置" "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，容器内 nginx(${WEB_UID}) 无法写入。修复：chmod 666 ${f#"$REPO_ROOT"/} 后重跑"
         fi
     done
 }
