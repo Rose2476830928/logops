@@ -20,6 +20,7 @@ WEB_PORT=8080
 WEB_INNER_PORT=8080
 WEB_SERVICE=web
 IMAGE_TAG=1.0
+WEB_UID=101            # nginx:alpine 里 nginx 用户的 UID；换基础镜像要同步改这里
 HEALTH_TIMEOUT=90      # 秒；healthcheck start-period 5s + interval 10s，留足余量
 LOG_WAIT=15            # 秒；curl 之后等 access.log 落盘
 STEP_START=0
@@ -70,17 +71,20 @@ port_in_use() {
     return 1
 }
 
-# 容器内 nginx 以 UID 101 运行：目录 777 但已有 644 的 *.log 时仍会 Permission denied，
-# 表现是容器 restarting、健康轮询耗满 90s 才报错，所以要在起容器之前就拦掉
+# 容器内 nginx 以 UID 101 运行。判"能否写"要看三件事，不能只看 other 位：
+# 属主就是 101 时 owner 位够用（nginx 自己创建的 access.log 就是 101:644，属主可写）；
+# 属主不是 101 时才需要 other 写位。判错的代价是把正常文件拦下来（DEV-008）。
 check_log_perm() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
-    local f mode
+    local f mode uid
     for f in "$LOG_DIR"/*.log; do
         [[ -e "$f" ]] || continue
         mode="$(stat -c '%a' "$f" 2>/dev/null || true)"
-        [[ -n "$mode" ]] || continue
+        uid="$(stat -c '%u' "$f" 2>/dev/null || true)"
+        [[ -n "$mode" && -n "$uid" ]] || continue
+        [[ "$uid" == "$WEB_UID" ]] && continue          # 属主是容器用户，owner 位生效
         if (( (8#$mode & 8#002) == 0 )); then
-            die "前置" "日志文件 ${f#"$REPO_ROOT"/} 权限 ${mode}，容器内 nginx(101) 无法写入。修复：chmod 666 ${LOG_DIR#"$REPO_ROOT"/}/*.log 后重跑"
+            die "前置" "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，容器内 nginx(${WEB_UID}) 无法写入。修复：chmod 666 ${LOG_DIR#"$REPO_ROOT"/}/*.log 后重跑"
         fi
     done
 }
