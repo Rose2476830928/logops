@@ -275,6 +275,69 @@ if want m4; then
     fi
 fi
 
+# ------------------------------------------------------------ M5 check.sh + crontab
+if want m5; then
+    printf '\n=== M5 check.sh ===\n'
+    [[ -f check.sh ]]
+    assert_eq "check.sh 存在" 0 "$?"
+    [[ -x check.sh ]]
+    assert_eq "check.sh 可执行" 0 "$?"
+
+    ./check.sh --help >/dev/null 2>&1; assert_eq "check.sh --help 退出码" 0 "$?"
+    ./check.sh --bogus >/dev/null 2>&1; assert_eq "check.sh 未知参数退出码" 2 "$?"
+
+    [[ -f conf/crontab ]]
+    assert_eq "conf/crontab 存在" 0 "$?"
+    # 只数可执行行：注释里的安装示例也含 @REPO@，数总数会把文档当实现
+    assert_eq "crontab 两条任务都用 @REPO@ 占位" 2 "$(grep -cE '^[0-9*].*cd @REPO@ &&' conf/crontab 2>/dev/null)"
+    assert_eq "crontab 日报行的 % 已转义" 1 "$(grep -c 'date +\\%F' conf/crontab 2>/dev/null)"
+
+    if ! docker info >/dev/null 2>&1; then
+        skip "M5 运行用例（docker 守护进程不可用）"
+    else
+        docker compose up -d >/dev/null 2>&1
+        ST=""
+        for _ in $(seq 1 40); do
+            ST="$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web 2>/dev/null)" 2>/dev/null)"
+            [[ "$ST" == "healthy" ]] && break
+            sleep 1
+        done
+
+        AL="data/logs/alert.log"
+        ./check.sh >/dev/null 2>&1
+        assert_eq "服务正常时巡检退出码" 0 "$?"
+
+        B_AL="$(wc -l < "$AL" 2>/dev/null || echo 0)"
+        docker compose stop web >/dev/null 2>&1
+        ./check.sh >/dev/null 2>&1
+        assert_eq "停容器后巡检退出码" 1 "$?"
+        A_AL="$(wc -l < "$AL" 2>/dev/null || echo 0)"
+        assert_eq "停容器后 alert.log 至少新增 1 行" yes \
+            "$([[ "${A_AL:-0}" -gt "${B_AL:-0}" ]] && echo yes || echo no)"
+        # 只看本轮新增的行：alert.log 是追加文件，tail -n 5 会混进上一次运行的告警
+        NEW_AL="$(tail -n +"$(( ${B_AL:-0} + 1 ))" "$AL" 2>/dev/null || true)"
+        assert_eq "alert.log 记录容器告警（类型+实测+阈值）" 1 \
+            "$(printf '%s\n' "$NEW_AL" | grep -c '\[容器\] 实测 exited 阈值 running')"
+
+        docker compose start web >/dev/null 2>&1
+        for _ in $(seq 1 40); do
+            ST="$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web 2>/dev/null)" 2>/dev/null)"
+            [[ "$ST" == "healthy" ]] && break
+            sleep 1
+        done
+        assert_eq "告警后服务已恢复 healthy" healthy "$ST"
+
+        # cron 环境的 PATH 只有 /usr/bin:/bin；最小环境里 docker 不可见时无法判定，
+        # 这种情况必须 skip 而不是判过（Windows Git Bash 即此情况）
+        if env -i /bin/bash -c 'command -v docker' >/dev/null 2>&1; then
+            env -i /bin/bash -c "cd '$PWD' && ./check.sh" >/dev/null 2>&1
+            assert_eq "env -i 巡检退出码与前台一致" 0 "$?"
+        else
+            skip "env -i 用例（最小 PATH 下 docker 不可见，无法判定）"
+        fi
+    fi
+fi
+
 printf '\n----------------------------------------\n'
 printf '结果: %d 通过, %d 失败, %d 跳过\n' "$PASS" "$FAIL" "$SKIP"
 if [[ "$FAIL" -gt 0 ]]; then
