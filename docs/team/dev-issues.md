@@ -131,3 +131,39 @@ logops-web-1 web
 ```
 
 **Next time**：接口里只认 service 名，容器名是运行时生成物，不能写进契约。
+
+---
+
+## DEV-006　2026-12-03　巡检内存判定在 Git Bash 上恒报 100%
+
+**现象**：`check.sh` 首次在 Windows Git Bash 跑正常路径，直接 `[ALERT] [内存] 实测 100% 阈值 90%`，退出码 1；当时宿主机内存占用远不到 90%。
+
+**定位**：
+```bash
+command -v free; echo "rc=$?"          # Git Bash 没有 free
+head -6 /proc/meminfo                  # 有 MemTotal/MemFree，没有 MemAvailable
+awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{print (t-a)/t*100}' /proc/meminfo
+```
+
+**根因**：`free` 不存在时退回读 `/proc/meminfo`，MSYS 的该文件只提供 `MemFree`、没有 `MemAvailable`；awk 里 `a` 保持未赋值，`(t-a)/t` 退化成 `t/t`，恒等于 100%。缺少字段时 awk 不报错，所以静默算出一个"合法"的假读数。
+
+**修复**：兜底分支先要求 `MemAvailable` 行真的存在（`has` 标记），不存在就不输出数字；脚本收到空值改判"无法测量"，打印 `[WARN]` 并计入 `SKIPS`，结论行写"3 项正常，1 项跳过"，不写成"四项正常"。
+
+**证据**：
+```text
+$ ./check.sh（修复前）
+[ALERT] 2026-12-03T22:04:18+08:00 [内存] 实测 100% 阈值 90%
+rc=1
+
+$ ./check.sh（修复后，Windows Git Bash）
+[WARN] 内存占用实测失败（无 free，且 /proc/meminfo 缺 MemAvailable；Windows Git Bash 即此情况），本项跳过
+[OK] 磁盘 / 使用 60%；[OK] 容器 web 状态 running；[OK] 端口 8080 已监听
+巡检结论: 3 项正常，1 项跳过（见上方 WARN，判定不完整）
+rc=0
+
+$ ./check.sh（修复后，WSL Ubuntu 26.04）
+[OK] 内存 使用 62%（阈值 90%）；巡检结论: 四项正常；rc=0
+```
+同一坑还有第二处：Windows 上 `docker info` 单次约 20s（`real 0m19.964s`），原实现在容器判定与端口兜底各调一次，巡检总耗时 68s；改为缓存后 53s，WSL 侧 0.8s。
+
+**Next time**：从 `/proc` 类伪文件读指标时必须校验关键字段存在；缺字段要报"测不了"，不能让它算出一个数。
