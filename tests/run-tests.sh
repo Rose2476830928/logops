@@ -21,6 +21,14 @@ FAIL=0
 SKIP=0
 ONLY="${1:-all}"
 
+case "$ONLY" in
+    all|m1|m2|m3|m4|m5) ;;
+    *)
+        printf '用法: %s [all|m1|m2|m3|m4|m5]\n' "$0" >&2
+        exit 2
+        ;;
+esac
+
 ok()   { PASS=$((PASS + 1)); printf '  [PASS] %s\n' "$1"; }
 bad()  { FAIL=$((FAIL + 1)); printf '  [FAIL] %s\n         期望: %s\n         实际: %s\n' "$1" "$2" "$3"; }
 skip() { SKIP=$((SKIP + 1)); printf '  [SKIP] %s\n' "$1"; }
@@ -234,6 +242,10 @@ fi
 
 printf '\n----------------------------------------\n'
 printf '结果: %d 通过, %d 失败, %d 跳过\n' "$PASS" "$FAIL" "$SKIP"
+if [[ "$ONLY" != "all" && $((PASS + FAIL + SKIP)) -eq 0 ]]; then
+    printf '[FAIL] 节 %s 未执行任何用例（未实现或节名未接入）\n' "$ONLY" >&2
+    exit 1
+fi
 if [[ "$FAIL" -gt 0 ]]; then
     exit 1
 fi
