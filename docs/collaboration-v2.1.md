@@ -5,7 +5,7 @@
 v2.1 取代 v2.0：修正权限与端口等 6 处事实错误，补齐分工到文件级，新增模块交付模板、协调机制与规约体系
 
 | 项目 | 《Unix与Linux系统》课程设计 —— 一键交付：基于 Shell 与 Docker 的日志分析服务 |
-| 版本 / 日期 | v2.1 丨 2026-11-29 |
+| 版本 / 日期 | v2.1 丨 2026-11-29（附录 E：2026-11-30 执行补丁） |
 | 维护人 | 组长（Rose） |
 | 适用对象 | 6 人全员 |
 | 当前基线 | M1—M3 代码在库；本轮复跑 M2 32 项全过；M1/M3 因本机 daemon 未运行未复跑 |
@@ -358,6 +358,7 @@ M1—M3 是组长写的基线。要改、要讲，必须先读懂——这是答
 | v1.1 | 2026-11-23 | 改为基线先行 |
 | v2.0 | 2026-11-26 | 按实测进展重写：补进度、GitHub 规则、交付标准、具体日期 |
 | v2.1 | 2026-11-29 | 修正 6 处事实错误（规约权威、组长 bypass、认证方式、B 的任务、选做项、47 项定位）；分工细化到文件；新增交付模板、协调机制、合并核对 8 项、验收矩阵与待裁决清单 |
+| v2.1-patch1 | 2026-11-30 | 附录 E：今日四个可判定动作（A1 打通评审链 / A2 接口与口径裁决 / A3 M4-M5 骨架 / A4 门禁可信）、依赖时间盒、选做接口预留；正文 6 处调整以附录为准，待下一版合并 |
 
 ## 附录 A 环境自检（每人一次，把输出贴群）
 
@@ -423,3 +424,107 @@ git ls-files --eol | grep -c crlf           # 期望 0
 | D-14 | 12-07 是否最终答辩日 | 向老师确认 | 组长 | 排期整体错位 |
 | D-15 | 47 项是否为最终数 | 不是，M4/M5 各加一节 | 测试与文档 | 汇报口径不一致 |
 | D-16 | 选做项做不做 | 一个都不做 | 全员 | 挤占集成时间 |
+
+## 附录 E　11-30 执行补丁：四个动作与选做接口预留
+
+> 本附录是 v2.1 的执行补丁，不改正文条款，只把"今日该做什么、做到什么算数"写死；下一次版本升级时按 E.5 合并进正文。
+> 立论依据（2026-11-30 实测）：`git shortlog -sn --all` 25 个提交全为同一作者；`origin/main` 停在 `596cc51`，SPEC 与 v2.1 等 4 个提交未进主干；`./tests/run-tests.sh m4` 输出 `0 通过 / 0 失败` 且 `exit 0`；本机 `docker info` 失败。
+
+### E.0 什么叫"能支撑"（当日总判据）
+
+| 级别 | 条件 | 对外口径 |
+|---|---|---|
+| 绿 | A1—A4 全绿 | 可按四条目标承诺全链路 |
+| 黄 | A1、A2 绿，A3/A4 至少一黄 | 只承诺已跑通的模块，其余讲设计 |
+| 红 | A1 红（仍无第二作者提交） | 停止新功能，答辩降级为基线演示 |
+
+### E.1 两个口径先对齐
+
+| 说法 | 准确表述 | 对实现的影响 |
+|---|---|---|
+| "nginx 只是一个 Web 入口" | 一个 HTTP 入口、三个用途：`/` 静态页、`/report/` 报告浏览、`/healthz` 探活。`/healthz` 关日志；`/report/` **会**写日志 | 演示时打开报告会新增 `/report/` 记录，报指标前要说明这条是管理流量 |
+| "本地另有一套测试记录" | 两层：入库的 `tests/fixtures/tiny.log`（8 行，断言用）+ 本地 `data/logs/access-sample.log`（10 万行，未入库，零误差核对用） | clone 后没有任何日志，`deploy.sh` 第 5 步会产出全 0 报告，演示数据来源必须单列 |
+
+### E.2 四个动作
+
+#### A1 打通评审链（最优先，其余动作都等它）
+
+- **做法**：Rose 把 `docs/team-guides` 的 4 个提交开 PR（含 SPEC 与本文）；yy/lsy/zy/rxa/zww 各提 1 个 PR，内容为 `docs/module-notes/<m1|m2|m4|m5|tests>.md`（≤300 字，必须指行号，必须有一条自己的判断）。交叉审核固定为 yy↔zy、lsy↔rxa、zww↔Rose。
+- **主责 / 配合**：Rose / 全员。
+- **前置**：无，可立即开始。
+- **判定**（全部满足才算绿）：
+  1. `git fetch origin && git log --format='%an' origin/main | sort -u | wc -l` ≥ 2；
+  2. `git cat-file -e origin/main:docs/PROJECT_SPEC.md && git cat-file -e origin/main:docs/collaboration-v2.1.md` 两条都成功；
+  3. 5 个 PR 各有 ≥1 条**非作者** review（网页或 `gh pr view <n> --json reviews` 非空）；
+  4. `ls docs/module-notes/*.md | wc -l` ≥ 5。
+- **产出**：main 含 SPEC 与 v2.1；5 份精读笔记；≥5 条 review 记录。
+- **不达标**：21:00 仍无第二个作者的提交 → 12-01 起停止新功能开发，全员先补 PR，日报"阻塞"栏必须写这一条。
+
+#### A2 接口与口径裁决（30 分钟，只过 10 项）
+
+- **做法**：会前把建议值写进 SPEC 草稿 PR；会上逐条举手，当场改状态与"讨论人员/确认日期"。
+- **主责 / 必须表态**：Rose 主持 / lsy 表态 D-01—D-04；zy 表态 D-05、D-06、D-08、D-09；rxa 表态 D-10；全员表态 D-11。
+- **前置**：A1 的第 1 个 PR 已开（SPEC 在分支上即可，不必先合）。
+- **建议值**（未确认前不得当事实引用）：D-01 方案 A（分母改有效请求数）；D-02 修 `read -r u cnt` 并加断言；D-03 保持跨日期合并 + 报告注明覆盖日期范围；D-04 两处都只算可解析行、同分取小时数值最小者；D-05 挂整个 `/var/log/nginx` 目录 rw；D-06 保留 777，报告写明取舍；D-08 `web` / 8080；D-09 `unless-stopped`；D-10 严格大于才告警；D-11 **做**（每日 01:05 出报告，输出 `out/daily/YYYY-MM-DD/`，保留策略写进报告"不足"）。
+- **判定**：`grep -E '^\| D-(0[1-6]|0[89]|1[01]) ' docs/PROJECT_SPEC.md | grep -c 'ACCEPTED'` 输出 **10**；上述 10 行中"讨论人员/确认日期"无 `—`；决策表新增一行记录本次会议。
+- **产出**：SPEC 决策表 10 行状态变更 + 1 行会议记录。
+- **不达标**：任一项未定 → 依赖它的文件当日只写不合并，并在 PR 描述里标 `待 D-xx`。
+
+#### A3 M4/M5 骨架与可验证件（关键路径）
+
+- **做法**：zy 写 `compose.yml`（`build` 用对象写法 `build: {context: .}`，为将来加 `target:` 留口）；yy 写 `deploy.sh` 的前置校验、`--help`、healthy 轮询骨架；rxa 写 `check.sh` 四项判定与 `conf/crontab`（路径用 `@REPO@` 占位）；zy/rxa 各自补 m4/m5 测试节。
+- **主责 / 配合**：zy、yy、rxa / zww（测试框架）。
+- **前置**：A2 的 D-05/D-08/D-09 有结论；A4 已合并（否则"通过"不可信）。
+- **判定（无 daemon 也能判）**：`docker compose config >/dev/null` 无 warning；`bash -n` 与 `shellcheck -x` 零告警；`./deploy.sh --help` 退出 0、`./deploy.sh --bogus` 退出 2；`./check.sh` 在服务未起时退出 1 且写出 `alert.log`。
+- **判定（有 daemon 才能判）**：`up -d` 后 `docker inspect -f '{{.State.Health.Status}}'` 为 `healthy`；`data/logs/access.log` 行数 > 0；`docker compose restart` 后行数不减少；`sudo systemctl restart docker` 后容器自动回来；`docker stop web && ./check.sh; echo $?` 为 1 且 `alert.log` 新增一行。
+- **产出**：`compose.yml`、`deploy.sh`、`check.sh`、`conf/crontab` 四个文件 + m4/m5 测试节 + 一份真实命令输出（含退出码）。
+- **不达标**：拿不到 daemon → 只交骨架，报告四类标注写"②已实现未充分验证"，**禁止**写"跑通"。
+
+#### A4 让门禁可信（与 A1 并行）
+
+- **做法**：zww 改 `tests/run-tests.sh` 框架两处：`want()` 的已知节名限定为 `m1 m2 m3 m4 m5`，未知节名打印用法并 `exit 2`；汇总处加"空节不算通过"——指定单节运行时若 `PASS+FAIL+SKIP == 0`，打印 `[FAIL] 该节未执行任何用例` 并 `exit 1`。不改各模块的用例内容。
+- **主责 / 配合**：zww / Rose（回归）。
+- **前置**：无，但必须在 A3 合并前完成。
+- **判定**：`./tests/run-tests.sh m4; echo $?` 在 A3 合并前为**非 0**、合并后为 0；`./tests/run-tests.sh bogus; echo $?` 为 **2**；`./tests/run-tests.sh m2` 仍为 32 通过 0 失败。
+- **产出**：`tests/run-tests.sh` 补丁 + 上述三条输出。
+- **不达标**：m2 基线被改坏 → 回滚，只在分支重做，不得动 `ok/bad/skip/assert_eq` 的签名。
+
+### E.3 依赖与时间盒
+
+```text
+12:00-14:00   A1（开 PR） ∥ A4（改门禁）
+14:00-14:30   A2（10 项裁决，当场改 PR）
+14:30-19:00   A3（zy compose / yy deploy / rxa check+cron）
+19:00-21:00   各自自检，21:00 前 PR 进入 Waiting for review
+21:00-23:00   交叉审核（今日例外，不等次日 12:00）
+22:00         三行日报照发
+```
+
+三条硬约束：**A2 未完成，A3 只写不合并；A4 未完成，A3 的"绿"不算数；A1 红，次日停止新功能。**
+
+### E.4 选做功能：只留接口，不写空壳
+
+原则：只预留**稳定契约**（路径、命令、字段名），不建空脚本、不加没有消费者的 `.env` 键（否则违反 SPEC §3）。
+
+| 选做项 | 现在预留什么（零代码） | 决定要做时改哪里 | 明确不做 |
+|---|---|---|---|
+| ① 多阶段构建 | compose 的 `build:` 用对象写法，体积以 `docker images` 实测记录 | Dockerfile 加 `AS runtime`，compose 加一行 `target: runtime` | 不预写第二个 stage |
+| ② 日志轮转 | `data/logs` 是唯一日志目录；`access.log` 与容器 json 日志已分开（SPEC 9.4） | 新增 `conf/logrotate.d/logops` + README 一节；deploy 不自动安装 | 不加 `LOG_RETAIN_DAYS` 一类无消费者键 |
+| ③ 备份恢复 | 无 db 服务（SPEC 1.2 非目标），该项**不适用** | 若改做"配置+产物备份"，接口定为 `backup.sh --out <dir>`、`restore.sh <file>` | 不建空脚本占位 |
+| ④ 简易看板 | `out/` 已挂到 `/report/`，`summary.csv` 11 键已冻结 | 生成 `out/dashboard.html` 即自动可访问，无需改 nginx/compose | 不新增 location、不改挂载 |
+| ⑤ Makefile | 四个目标对应命令已稳定：`docker compose build` / `up -d` / `./check.sh` / `./analyze.sh` | 新增 Makefile，只做四行薄封装 | 不在 Makefile 写新逻辑 |
+
+三条纪律：接口预留不等于实现，报告里只能写"已预留，未实现"；任何选做开工前必须先有对应测试节；选做不得改已冻结的 CSV 键、端口与服务名。
+
+### E.5 对正文的 6 处调整（本附录生效，下一版合并）
+
+1. §1.1 目标表加"缺口文件"列：①缺 `deploy.sh`/`compose.yml`；②缺 D-01/D-02 修复；③缺 `compose.yml`；④缺 `check.sh`/`conf/crontab`。
+2. §3.2 第 3 条"交叉审核"升级为硬门禁：PR 无 review 记录 = 未交付，不计入当日产出。
+3. §4.4 精读笔记从"首次 PR 前"提前到 11-30 当日，作为 A1 的交付物。
+4. §7 的 11-30 出口门禁替换为 E.2 的 A1—A4 判定，不再以"会开过了"为准。
+5. §8 增加两条：未实现的测试节不得判绿；SKIP 必须在汇报里写清数量与原因。
+6. 风险 R17（组员无实质产出）从"风险"升级为"当日阻断项"。
+
+### E.6 本补丁的边界
+
+不改 M2 代码（D-02 修复除外，且单独一个 PR）；不做任何选做；不建 dev 分支；不自动安装 cron；不修改已冻结的 `summary.csv` 11 键与容器内 8080。`docs/logops 团队协作方案 v2.1.docx` 仍是 v2.1 正文，附录 E 为增量，下次导出时一并合并，避免两份文件各说各话。
