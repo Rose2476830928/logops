@@ -268,6 +268,49 @@ if want m3; then
     fi
 fi
 
+# ---------------------------------------------------------------- M4 compose.yml
+if want m4; then
+    printf '\n=== M4 compose.yml ===\n'
+    [[ -f compose.yml ]]
+    assert_eq "compose.yml 存在" 0 "$?"
+
+    docker compose config --quiet >/dev/null 2>&1
+    assert_eq "compose config 退出码" 0 "$?"
+    assert_eq "服务名 web" 1 "$(docker compose config --services 2>/dev/null | grep -cx web)"
+    assert_eq "日志卷挂到 /var/log/nginx" 1 "$(docker compose config 2>/dev/null | grep -c 'target: /var/log/nginx')"
+    assert_eq "报告卷只读" 1 "$(docker compose config 2>/dev/null | grep -c 'read_only: true')"
+    assert_eq "重启策略 unless-stopped" 1 "$(docker compose config 2>/dev/null | grep -c 'restart: unless-stopped')"
+
+    if ! docker info >/dev/null 2>&1; then
+        skip "M4 运行用例（docker 守护进程不可用）"
+    else
+        PORT="$(awk -F= '/^WEB_PORT=/{print $2}' .env 2>/dev/null)"
+        PORT="${PORT:-8080}"
+
+        docker compose up -d >/dev/null 2>&1
+        assert_eq "compose up 退出码" 0 "$?"
+
+        ST=""
+        for _ in $(seq 1 30); do
+            ST="$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web 2>/dev/null)" 2>/dev/null)"
+            [[ "$ST" == "healthy" ]] && break
+            sleep 1
+        done
+        assert_eq "web 健康状态" healthy "$ST"
+
+        if command -v curl >/dev/null 2>&1; then
+            assert_eq "首页 HTTP 200" 200 "$(curl -sS -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/" 2>/dev/null)"
+        else
+            skip "首页 HTTP 用例（缺少 curl）"
+        fi
+
+        assert_eq "access.log 有内容" 0 "$([[ -s data/logs/access.log ]]; echo $?)"
+        docker compose restart >/dev/null 2>&1
+        assert_eq "restart 后日志仍在" 0 "$([[ -s data/logs/access.log ]]; echo $?)"
+        docker compose down >/dev/null 2>&1
+    fi
+fi
+
 printf '\n----------------------------------------\n'
 printf '结果: %d 通过, %d 失败, %d 跳过\n' "$PASS" "$FAIL" "$SKIP"
 if [[ "$FAIL" -gt 0 ]]; then
