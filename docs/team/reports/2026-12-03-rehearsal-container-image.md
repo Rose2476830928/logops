@@ -2,55 +2,78 @@
 
 ## 1 功能认知
 
-- **本阶段我负责**（规约 §8，rc1 之前）：M3/M4 测试计划、准备有 daemon 的 Docker 环境；rc1 之后接管 compose/镜像问题修复 + m3/m4 断言。归属证据 = 1 份测试报告 + 1 个测试/修复代码 PR（≥2 条断言）+ 在别人 PR 里留 1 条评审。
-- **我不碰什么**：`init.sh`/`deploy.sh`（yy）、`analyze.sh`（lsy）、`check.sh`/`conf/crontab`（rxa）、`tests/run-tests.sh` 框架与 README（zww）、`docs/team/guides/`（只读）。`compose.yml` 本轮由 Rose 出基线，我不写、不抢。
-- **必答题对应的代码事实**（文件:行号，均在 main `1bf7205` 核实存在）：
-  - `conf/nginx.conf:8,19-23,36` —— 非 root 三处配套：pid 放 `/tmp`、五类 temp_path 放 `/tmp`、`listen 8080`。任一漏改，`USER nginx` 启动即失败。
-  - `Dockerfile:28-29` —— 官方镜像 `access.log` 是指向 `/dev/stdout` 的符号链接，不挂载就只进 `docker logs`；所以 compose 必须挂**整个** `/var/log/nginx` 且不能 `:ro`（这就是"为什么不能只读、挂载覆盖了什么"的答案）。
-  - `conf/nginx.conf:49` + `Dockerfile:39-40` —— `/healthz` 关了 access_log，探活不污染统计；healthcheck 只产出 healthy/unhealthy 标记，**不会**触发重启（与 `restart` 是两件事，后者由 Docker 守护进程管）。
-  - `conf/nginx.conf:56` —— 报告卷挂到 `/usr/share/nginx/html/report/`，只读即可（与日志卷相反）。
-- **我的判断（该改/不该改）**：compose.yml 不该写 `version:`（Compose V2 已废弃、出 warning），不该重复定义 healthcheck（镜像已有，会出现两套判定），端口/服务名必须从 `.env` 读。这三条本轮**不改代码**，只作为 M4 测试的判定标准写进断言。
+- **本阶段我负责**（规约 §8，rc1 前）：M3/M4 测试计划 + 准备有 daemon 的 Docker 环境；rc1 后接管 compose/镜像修复 + m3/m4 断言。归属证据 = 1 测试报告 + 1 测试/修复 PR（≥2 断言）+ 别人 PR 1 条评审。
+- **我不碰什么**：`init.sh`/`deploy.sh`（yy）、`analyze.sh`（lsy）、`check.sh`/`conf/crontab`（rxa）、`tests/run-tests.sh` 框架（zww）、`docs/team/guides/`（只读）；`compose.yml` 由 Rose 出基线，我不写不抢。
+- **代码事实**（main `a1a00f6` 实跑 `文件:行号`）：
+  - `conf/nginx.conf:8,19-23,36` —— 非 root 三处配套：pid 与五类 temp_path 全在 `/tmp`，`listen 8080`；漏一处 `USER nginx` 启动失败。
+  - `Dockerfile:28-29` —— 官方镜像 `access.log` 是指向 `/dev/stdout` 的符号链接；compose 必须挂**整个** `/var/log/nginx` 且不加 `:ro`，否则日志只进 `docker logs`。
+  - `conf/nginx.conf:49` + `Dockerfile:39-40` —— `/healthz` 关 access_log，探活不污染统计；healthcheck 只产 healthy/unhealthy 标记，**不触发重启**。
+  - `conf/nginx.conf:56` —— 报告卷 `/usr/share/nginx/html/report/`，只读即可（与日志卷相反）。
+- **我的判断（该改/不该改）**：`compose.yml` 不该写 `version:`（V2 废弃、出 warning）、不该重复 healthcheck（镜像已有）、端口/服务名必须从 `.env` 读；本轮**不改代码**，只把它们写成 M4 断言。
 
 ## 2 实现计划/测试计划
 
-### 2.1 测试计划（5 步，每步一条可复制命令 + 期望 + 依赖）
+### 2.1 测试计划（5 步，命令 + 期望 + 依赖）
 
 | # | 步骤 | 可复制命令 | 期望结果 | 依赖 |
 |---|---|---|---|---|
-| 1 | 同步工作区 | `git switch main && git pull --ff-only` | Fast-forward；全量断言 51/51（m1 7 + m2 36 + m3 8），不是 47 | 无 |
-| 2 | 环境自检 | `docker info --format '{{.ServerVersion}}'` | 有版本号、无 permission denied；daemon 可用 | 无 |
-| 3 | M3 基线复跑 | `./tests/run-tests.sh` | m3 节 8/8、总 exit 0 | 步骤 1、2 |
-| 4 | M4 补断言 | `bash -n tests/run-tests.sh && ./tests/run-tests.sh` | m4 节新增 ≥2 条：无 `version:`、日志卷无 `:ro`；在旧代码上必须红 | 步骤 1；zww 框架 |
-| 5 | 三级重启验证 | `docker compose restart` → `down` + `up -d` → `sudo systemctl restart docker` | 每级后容器 healthy、`wc -l data/logs/access.log` 不减 | Rose 的 compose 基线 |
+| 1 | 同步工作区 | `git switch main && git pull --ff-only` | Fast-forward；全量 51/51（m1 7 + m2 36 + m3 8，规约 §9.1 读数），47 是旧版已过时 | 无 |
+| 2 | daemon 自检 | `docker info --format '{{.ServerVersion}}'` | 有版本号、无 permission denied | 无 |
+| 3 | M3 基线复跑 | `./tests/run-tests.sh` | m3 节 8/8、exit 0 | 1、2 |
+| 4 | M4 补断言 | `bash -n tests/run-tests.sh && ./tests/run-tests.sh m4` | ≥2 条（无 `version:`、日志卷无 `:ro`）；旧代码上必须红 | 1；zww 框架 |
+| 5 | 三级重启 | `docker compose restart` → `down`+`up -d` → `sudo systemctl restart docker` | 每级后 healthy、`wc -l data/logs/access.log` 不减 | Rose 的 compose 基线 |
 
-- 失败退路：断言红先查 `docker logs --tail 50 web`；日志为空先查挂载是否覆盖了符号链接；daemon 不可用先 `sudo service docker start`。
-- 反向路径（规约 §5.3，每模块 ≥1 条）：故意给日志卷加 `:ro`，断言必须失败。
+- 反向路径：故意给日志卷加 `:ro`，断言必须失败（规约 §5.3）。
+- 失败退路：`docker logs --tail 50 web` 查断言；日志空查挂载是否覆盖符号链接；daemon 挂先 `sudo service docker start`。
 
 ### 2.2 展演形式（为讲稿铺垫）
 
-- **用什么指令**（现场敲，边敲边念"看哪一行"）：`docker compose config` → `docker compose up -d` → `docker compose ps` → `docker inspect -f '{{.State.Health.Status}}' web` → `curl -s "http://localhost:${WEB_PORT}/"` → `wc -l data/logs/access.log` → `docker logs --tail 20 web`。
-- **以什么形式展示**：Ubuntu 终端现场实操为主；另录一段 60 秒兜底视频，网络异常时播放。报告里不放截图（规约 §3 模块 4 明确"不截图、不手打"）。
-- **需要讲解哪些内容**：① 日志卷为什么不能 `:ro`、挂载覆盖了什么；② healthcheck 与 restart 各管什么；③ 三级重启各验证什么、哪一级最容易假通过；④ 非 root 三处配套；⑤ 镜像体积实测值。
-- **讲稿长度**：约 3—4 分钟，对应大纲四段（职责 / 三必答题 / 现场演示 / 证据与风险）。
+**A. 现场指令清单（按序敲，每条念"看哪一行"）**
+
+| 序 | 现场命令 | 敲完看什么 | 讲哪句 |
+|---|---|---|---|
+| 1 | `docker compose config` | 无 version warning；端口 `${WEB_PORT}:8080`；日志卷无 `:ro` | 编排从 .env 读，不写 version、不重复 healthcheck |
+| 2 | `docker compose up -d` | Creating web ... Done | 一条命令起服务，入口只有 compose.yml |
+| 3 | `docker compose ps` | `web` = `Up (healthy)` | healthy 是标记，不是重启 |
+| 4 | `docker inspect -f '{{.State.Health.Status}}' web` | `healthy` | 探活打 /healthz，不污染 access.log |
+| 5 | `curl -s -o /dev/null -w '%{http_code}' "http://localhost:${WEB_PORT}/"` | `200` | 这一下才产生真实访问日志 |
+| 6 | `wc -l data/logs/access.log` | 比第 5 步前 +1 | 挂整个 /var/log/nginx、rw，覆盖符号链接 |
+| 7 | `docker logs --tail 20 web` | 无 `GET /healthz` | healthz 关日志，计数干净 |
+| 8 | `docker images logops-web --format '{{.Size}}'` | 实测值 | 体积来自实测，不抄 73.7MB 旧记录 |
+
+**B. 展示形式分工**
+- 现场实操：上表 8 条，终端边敲边讲；网络异常放 60 秒兜底录屏。
+- **PPT 截图**（组长 12-03 要求）：后续开发/部署/测试的问题截图，每张按"现象→定位→根因→修复→证据"五行排：
+  1. config 出 version warning（改前）→ 改后无 warning；
+  2. up 后 `wc -l`=0 假失败 → 补 curl 后 +1；
+  3. ps 显示 Up (unhealthy) → `docker logs` 定位；
+  4. `./tests/run-tests.sh m4` 0/0/0 且 exit 0 假绿 → 补断言后红；
+  5. `docker exec web whoami` = nginx（非 root 验证）。
+- 报告里不放截图（规约 §3 模块 4：不截图、不手打）。
+
+**C. 讲解内容与讲稿核心句**（不写逐字稿，只给必须说清的结论）
+- 必答题①日志卷为何不能 `:ro`、覆盖什么 → "官方镜像 access.log 指向 /dev/stdout；挂整个目录 rw 才覆盖它并落到宿主机，加 :ro 写入失败。"
+- 必答题②healthcheck 与 restart → "healthcheck 只产 healthy/unhealthy，不触发重启；restart 由守护进程按策略拉起，两者独立。"
+- 必答题③三级重启哪级最易假通过 → "`compose restart` 只重启进程、不重解析配置，最容易假通过；`down`+`up` 重读 compose，`systemctl restart docker` 才验守护进程级自恢复。"
+- 补充：非 root 三处配套、镜像体积实测值。
+- 时间：职责 30s / 三必答题 90s / 现场演示 90s / 证据风险 30s ≈ 4 分钟。
 
 ## 3 问题/待协商
 
 | 编号 | 现象 | 复现命令 | 期望 vs 实际 | 建议 | 归属 |
 |---|---|---|---|---|---|
-| T-container-image-1 | m4 节 0/0/0 却 exit 0（假绿），空节被判通过 | `./tests/run-tests.sh m4; echo "exit=$?"` | 期望空节非 0；实际（规约 §9.1 读数）exit 0 | 补 ≥2 条断言并让空节判失败；证据写进后续测试报告 | zy 提测试 PR，zww 审框架 |
-| D-06 | 日志目录权限：保留 777 还是 chown 101 | 只读 `conf/nginx.conf` 与 `init.sh` 的权限设置 | 期望确定口径；实际仍未 ACCEPTED | 本轮保留 777；改 chown 101 要动 yy 的 `init.sh`（跨模块） | yy + 组长 |
-| NEW-container-image-1 | 是否保留 `build.target` 接口 | 查看 `Dockerfile` 当前阶段结构 | 期望决定是否留扩展点；实际未裁决 | 本轮不做多阶段构建（D-13 收益为 0），留注释接口 | 组长 |
+| T-container-image-1 | m4 节 0/0/0 却 exit 0（假绿） | `./tests/run-tests.sh m4; echo "exit=$?"` | 期望空节非 0；实际 exit 0（规约 §9.1） | 补 ≥2 断言并让空节判失败 | zy 提测试 PR，zww 审框架 |
+| D-06 | 日志目录权限：777 还是 chown 101 | 只读 `conf/nginx.conf` 与 `init.sh` 权限设置 | 期望定口径；实际未 ACCEPTED | 本轮保留 777；改 101 要动 yy 的 `init.sh`（跨模块） | yy + 组长 |
+| D-13 | 多阶段构建 / 是否留 `build.target` 扩展点 | 查看 `Dockerfile` 当前阶段结构 | 期望裁决；实际 PROPOSED（PROJECT_SPEC.md:490） | 不做多阶段（收益 0），留注释接口 | 组长 |
 
-> 开发问题按 `DEV-NNN` 记账到 `docs/team/dev-issues.md`；该文件当前不存在，待 zww/Rose 建立后同步 T-container-image-1 编号。
+> 开发问题按 `DEV-NNN` 记入 `docs/team/dev-issues.md`；该文件当前不存在，待 zww/Rose 建立后同步 T-container-image-1。
 
 ## 4 验证证据
 
-以下均为本次真实命令输出（在 WSL 仓库 main 分支采集），未手打、未截图：
+以下为本次真实命令输出（WSL 仓库，未手打、未截图）：
 
 ```bash
 $ grep -nE 'pid /tmp|temp_path|listen 8080|access_log off|alias /usr/share/nginx/html/report' conf/nginx.conf
-3:#   1. listen 8080（非 root 不能绑 1024 以下端口）
-5:#   3. 各类 temp_path 放 /tmp（/var/cache/nginx 非 root 不可写）
 8:pid /tmp/nginx.pid;
 19:    client_body_temp_path /tmp/client_body;
 20:    proxy_temp_path       /tmp/proxy;
@@ -58,35 +81,31 @@ $ grep -nE 'pid /tmp|temp_path|listen 8080|access_log off|alias /usr/share/nginx
 22:    uwsgi_temp_path       /tmp/uwsgi;
 23:    scgi_temp_path        /tmp/scgi;
 36:        listen 8080;
-46:        # 健康检查专用路径：必须 access_log off，否则每 10 秒一次的探活
 49:            access_log off;
 56:            alias /usr/share/nginx/html/report/;
 exit=0
-
-$ grep -nE 'USER nginx|EXPOSE 8080|HEALTHCHECK|access.log 是指向' Dockerfile
-28:# 注意：官方 nginx 镜像里 /var/log/nginx/access.log 是指向 /dev/stdout 的符号链接，
+$ grep -nE 'USER nginx|EXPOSE 8080|HEALTHCHECK' Dockerfile
 33:USER nginx
 35:EXPOSE 8080
 39:HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
 exit=0
-
 $ ls compose.yml
 ls: cannot access 'compose.yml': No such file or directory
 exit=2
-
 $ git -c safe.directory=* -C ~/logops rev-parse --short HEAD
-1bf7205
+a1a00f6
 exit=0
 ```
 
-- 环境实测（11-29 实跑，本报告未复跑）：Ubuntu 26.04 / ext4、Docker 29.1.3、Compose 2.40.3、47 项测试全过、init.sh 第二次"已存在，跳过"；标②，不写"测试通过"。
-- M4 相关命令（config、up、healthy、日志落盘、三级重启）**尚未执行**，标③。
+- 环境实测（11-29）：Ubuntu 26.04 / ext4、Docker 29.1.3、Compose 2.40.3、47 项全过（旧版）、init.sh 第二次"已存在，跳过"；本节点未复跑，标②。
+- 规约 §9.1：12-02 origin/main 复跑 51/51（m1 7 + m2 36 + m3 8），本报告未亲自复跑，标②。
+- M4 命令（config/up/healthy/日志落盘/三级重启）及 m4 断言：**尚未执行**，标③。
 
 ## 5 四类标注
 
 | 结论 | 类别 |
 |---|---|
-| 非 root 三处配套、/healthz 关日志、HEALTHCHECK 语义、报告卷只读 | ①已验证（读代码 + 行号，见第 4 节原始输出） |
-| 环境：47 项测试全过、init.sh 幂等、Docker/Compose 版本 | ②已实现未充分验证（11-29 实测，本报告未复跑） |
-| compose.yml config 零 warning、healthy、日志落盘、三级重启、m4 断言 | ③未实现（compose.yml 不存在，基线由 Rose 产出） |
-| D-06、NEW-container-image-1；T-container-image-1 的 rc1 后复现 | ④待裁决 / 待验证 |
+| 非 root 三处配套、/healthz 关日志、HEALTHCHECK 语义、报告卷只读、D-13 状态 | ①已验证（第 4 节原始输出 + PROJECT_SPEC.md:490） |
+| 环境：47 项（11-29）/ 51 项（规约 12-02）、init.sh 幂等、Docker 版本 | ②未充分验证（本报告未复跑） |
+| compose config 零 warning、healthy、日志落盘、三级重启、m4 断言 | ③未实现（compose.yml 不存在，Rose 基线未出） |
+| D-06、D-13；T-container-image-1 的 rc1 后复现 | ④待裁决 / 待验证 |
