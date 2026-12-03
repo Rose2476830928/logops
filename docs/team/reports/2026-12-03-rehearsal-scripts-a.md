@@ -40,7 +40,7 @@
 | T-scripts-a-1 | m1 节依赖 daemon，缺 daemon 时整节 SKIP 但 exit 0 | `./tests/run-tests.sh m1; echo "exit=$?"` | 期望 SKIP 明确报出；实际 SKIP 计 0 失败 | 展演时先确认 daemon，SKIP 不当 PASS | yy |
 | T-scripts-a-2 | `main` 无 `deploy.sh`/`compose.yml`，六步失败矩阵无法真机验证 | `ls deploy.sh compose.yml` | 期望文件存在；实际二者均不存在，exit=2 | 待 Rose 合入 compose、本人提 deploy 代码 PR 后再补 | yy + Rose |
 | D-06 | 日志目录权限：777 还是 chown 101 | 只读 `init.sh:81` 与 `conf/nginx.conf` | 期望定口径；实际未 ACCEPTED | 本轮保留 777，改 chown 101 要联动挂载 | yy + 组长 |
-| NEW-scripts-a-1 | 「10 分钟」计时起点是否含镜像 build | 读 `deploy.sh`（本地未合入） | 期望明确；实际未裁决 | 建议含 build，从进程启动到 analyze 产出 | 组长 |
+| T-scripts-a-3 | 「10 分钟」计时起点是否含镜像 build | 读 `deploy.sh`（本地未合入） | 期望明确；实际未裁决 | 建议含 build，从进程启动到 analyze 产出 | 组长 |
 
 > 开发问题按 `DEV-NNN` 记账到 `docs/team/dev-issues.md`；该文件在 main 尚不存在，待 zww/Rose 建立后同步编号。
 
@@ -87,4 +87,4 @@ exit=2
 | `init.sh:104-107` 幂等分支、`:18/:148-149` 退出码、`.env.example` 字段位置 | ①已验证（读代码 + 行号，见第 4 节输出） |
 | M1 节 7 条断言、11-30 实测 7/0/0、daemon 可用 | ②已实现未充分验证（本报告未复跑） |
 | deploy 六步失败矩阵、10 分钟实测、m1/deploy ≥2 条新断言 | ③未实现（deploy.sh 与 compose.yml 不在 main） |
-| D-06、NEW-scripts-a-1；T-scripts-a-2 的 rc1 后复现 | ④待裁决 / 待验证 |
+| D-06、T-scripts-a-3；T-scripts-a-2 的 rc1 后复现 | ④待裁决 / 待验证 |
