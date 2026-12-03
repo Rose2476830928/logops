@@ -6,7 +6,7 @@
 - **我不碰什么**：`init.sh`/`deploy.sh`（yy）、`analyze.sh`（lsy）、`check.sh`/`conf/crontab`（rxa）、`tests/run-tests.sh` 框架（zww）、`docs/team/guides/`（只读）；`compose.yml` 由 Rose 出基线，我不写不抢。
 - **代码事实**（main `a1a00f6` 实跑 `文件:行号`）：
   - `conf/nginx.conf:8,19-23,36` —— 非 root 三处配套：pid 与五类 temp_path 全在 `/tmp`，`listen 8080`；漏一处 `USER nginx` 启动失败。
-  - `Dockerfile:28-29` —— 官方镜像 `access.log` 是指向 `/dev/stdout` 的符号链接；compose 必须挂**整个** `/var/log/nginx` 且不加 `:ro`，否则日志只进 `docker logs`。
+  - `Dockerfile:28` —— 官方镜像 `access.log` 是指向 `/dev/stdout` 的符号链接；compose 必须挂**整个** `/var/log/nginx` 且不加 `:ro`，否则日志只进 `docker logs`（原始输出见第 4 节）。
   - `conf/nginx.conf:49` + `Dockerfile:39-40` —— `/healthz` 关 access_log，探活不污染统计；healthcheck 只产 healthy/unhealthy 标记，**不触发重启**。
   - `conf/nginx.conf:56` —— 报告卷 `/usr/share/nginx/html/report/`，只读即可（与日志卷相反）。
 - **我的判断（该改/不该改）**：`compose.yml` 不该写 `version:`（V2 废弃、出 warning）、不该重复 healthcheck（镜像已有）、端口/服务名必须从 `.env` 读；本轮**不改代码**，只把它们写成 M4 断言。
@@ -84,7 +84,8 @@ $ grep -nE 'pid /tmp|temp_path|listen 8080|access_log off|alias /usr/share/nginx
 49:            access_log off;
 56:            alias /usr/share/nginx/html/report/;
 exit=0
-$ grep -nE 'USER nginx|EXPOSE 8080|HEALTHCHECK' Dockerfile
+$ grep -nE 'USER nginx|EXPOSE 8080|HEALTHCHECK|access.log 是指向' Dockerfile
+28:# 注意：官方 nginx 镜像里 /var/log/nginx/access.log 是指向 /dev/stdout 的符号链接，
 33:USER nginx
 35:EXPOSE 8080
 39:HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
@@ -105,7 +106,7 @@ exit=0
 
 | 结论 | 类别 |
 |---|---|
-| 非 root 三处配套、/healthz 关日志、HEALTHCHECK 语义、报告卷只读、D-13 状态 | ①已验证（第 4 节原始输出 + PROJECT_SPEC.md:490） |
+| 非 root 三处配套、/healthz 关日志、HEALTHCHECK 语义、报告卷只读 | ①已验证（第 4 节原始输出） |
 | 环境：47 项（11-29）/ 51 项（规约 12-02）、init.sh 幂等、Docker 版本 | ②未充分验证（本报告未复跑） |
 | compose config 零 warning、healthy、日志落盘、三级重启、m4 断言 | ③未实现（compose.yml 不存在，Rose 基线未出） |
-| D-06、D-13；T-container-image-1 的 rc1 后复现 | ④待裁决 / 待验证 |
+| D-06、D-13（PROPOSED，PROJECT_SPEC.md:490）；T-container-image-1 的 rc1 后复现 | ④待裁决 / 待验证 |
