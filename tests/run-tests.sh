@@ -33,6 +33,17 @@ csv_val() {
     awk -F, -v k="$2" '$1 == k { print $2; exit }' "$1" 2>/dev/null
 }
 
+# 报告头部表（| 项 | 值 |）里取某一行的值
+hdr_val() {
+    awk -F'|' -v k="$2" '$2 ~ k { gsub(/ /, "", $3); print $3; exit }' "$1" 2>/dev/null
+}
+
+# 报告第 1 节四类占比之和。分母写错时（分母用总行数而非有效请求数）会小于 100（D-01）
+pct_sum() {
+    awk -F'|' '/^## 1 总览/,/^## 2/' "$1" 2>/dev/null \
+        | awk -F'|' '$2 ~ /(2xx|3xx|4xx|5xx)/ { gsub(/[% ]/, "", $4); s += $4 } END { printf "%.2f", s }'
+}
+
 want() {
     [[ "$ONLY" == "all" || "$ONLY" == "$1" ]]
 }
@@ -163,6 +174,31 @@ if want m2 || want all; then
         assert_eq "坏行场景退出码" 0 "$?"
         assert_eq "坏行场景总请求数" 2 "$(csv_val "$OUT_B/summary.csv" total_requests)"
         assert_eq "坏行计数" 1 "$(csv_val "$OUT_B/summary.csv" unparsed_lines)"
+
+        # D-01 回归：占比分母必须是有效请求数（TOTAL-BAD=1），
+        # 旧代码用总行数做分母，四类合计只有 50.00%
+        assert_eq "D-01 坏行场景四类占比合计" 100.00 "$(pct_sum "$OUT_B/report.md")"
+        assert_eq "D-01 坏行场景头部有效请求数" 1 "$(hdr_val "$OUT_B/report.md" '有效请求数')"
+        # 分母改的是报告口径，CSV 的 total_requests 语义仍是"总行数"，不能跟着改
+        assert_eq "D-01 坏行场景 CSV 总请求数不变" 2 "$(csv_val "$OUT_B/summary.csv" total_requests)"
+
+        # D-03 回归：覆盖时段要报出两个日期，小时表仍按小时合并不拆日期
+        printf '%s\n' \
+            '1.1.1.1 - - [23/Nov/2026:09:15:00 +0800] "GET /a HTTP/1.1" 200 100 "-" "UA"' \
+            '1.1.1.1 - - [23/Nov/2026:09:45:00 +0800] "GET /b HTTP/1.1" 200 100 "-" "UA"' \
+            '2.2.2.2 - - [24/Nov/2026:09:05:00 +0800] "GET /a HTTP/1.1" 404 100 "-" "UA"' \
+            '2.2.2.2 - - [24/Nov/2026:09:55:00 +0800] "GET /c HTTP/1.1" 500 100 "-" "UA"' \
+            '3.3.3.3 - - [24/Nov/2026:21:00:00 +0800] "GET /d HTTP/1.1" 200 100 "-" "UA"' \
+            > "$TMP/d03.log"
+        OUT_D3="$TMP/m2d3"; mkdir -p "$OUT_D3"
+        ./analyze.sh --log "$TMP/d03.log" --out "$OUT_D3" >/dev/null 2>&1
+        assert_eq "D-03 两天日志退出码" 0 "$?"
+        assert_eq "D-03 覆盖时段起于第一天的 09 点" "[23/Nov/2026:09:15:00" \
+            "$(awk -F'|' '/覆盖时段/ { split($3, a, "~"); gsub(/^ +| +$/, "", a[1]); print a[1]; exit }' "$OUT_D3/report.md")"
+        assert_eq "D-03 覆盖时段止于第二天的 21 点" "[24/Nov/2026:21:00:00" \
+            "$(awk -F'|' '/覆盖时段/ { split($3, a, "~"); gsub(/^ +| +$/, "", a[2]); print a[2]; exit }' "$OUT_D3/report.md")"
+        assert_eq "D-03 跨天小时表仍合并" 2 \
+            "$(awk '/^## 5 按小时/,0' "$OUT_D3/report.md" 2>/dev/null | grep -c '^| [0-9][0-9]:00')"
 
         # D-04 回归：坏行不得污染小时表——坏行所在小时恰好独占最大值时，
         # 旧代码（NF>=4 单独判定）会算出小时表最大值 2 与峰值 1 的矛盾报告
