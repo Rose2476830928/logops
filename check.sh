@@ -3,7 +3,7 @@
 #
 # 退出码：0 全部正常 / 1 有告警（或依赖、环境不满足）/ 2 参数错误
 # 告警日志：data/logs/alert.log，一行一条，格式 "ISO时间 [类型] 实测 x 阈值 y"
-# 设计取舍见 docs/PROJECT_SPEC.md 第 12 章（状态 PROPOSED，待 D-10 落表）。
+# 设计取舍见 docs/PROJECT_SPEC.md 第 12 章（D-10 已 ACCEPTED，2026-12-04）。
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -99,21 +99,26 @@ daemon_ok() {
 }
 
 # ---- 1 磁盘 ----
+# 判仓库所在分区，不判根分区：仓库放在 /home、数据盘或 WSL 的 /mnt/c 时，
+# `df -P /` 看的是另一块盘。实测 WSL 下 / 使用 1%、仓库所在 /mnt/c 使用 91%，
+# 原实现会把"日志盘快满"报成正常（漏报比误报更难发现）。
 check_disk() {
-    local pct
+    local pct mnt
     if ! command -v df >/dev/null 2>&1; then
         skip_line "缺少 df，跳过磁盘判定（本次不构成告警）"
         return 0
     fi
-    pct="$(df -P / 2>/dev/null | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }' || true)"
+    pct="$(df -P "$REPO_ROOT" 2>/dev/null | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }' || true)"
+    mnt="$(df -P "$REPO_ROOT" 2>/dev/null | awk 'NR == 2 { print $6 }' || true)"
+    mnt="${mnt:-?}"
     if [[ ! "$pct" =~ ^[0-9]+$ ]]; then
-        skip_line "df 输出无法解析，跳过磁盘判定：$(df -P / 2>/dev/null | sed -n '2p')"
+        skip_line "df 输出无法解析，跳过磁盘判定：$(df -P "$REPO_ROOT" 2>/dev/null | sed -n '2p')"
         return 0
     fi
     if [[ "$pct" -gt "$DISK_THRESHOLD" ]]; then
         record_alert "磁盘" "${pct}%" "${DISK_THRESHOLD}%"
     else
-        ok_line "磁盘" "/ 使用 ${pct}%（阈值 ${DISK_THRESHOLD}%，严格大于才告警）"
+        ok_line "磁盘" "${mnt} 使用 ${pct}%（阈值 ${DISK_THRESHOLD}%，严格大于才告警）"
     fi
 }
 

@@ -356,8 +356,15 @@ if want m5; then
         done
 
         AL="data/logs/alert.log"
+        # 磁盘/内存是否告警取决于跑测试的机器（本机仓库所在盘 91%，正常路径必然告警）。
+        # 断言"服务正常 -> rc=0"只该验证容器与端口两项，所以先把两个阈值调到 100，
+        # 让磁盘/内存不参与判定，避免"机器满了"被当成"代码坏了"；告警路径由 5.5 单独验。
+        ENV_BAK="$TMP/env.bak"
+        cp .env "$ENV_BAK" 2>/dev/null || true
+        sed -i -e 's/^DISK_THRESHOLD=.*/DISK_THRESHOLD=100/' -e 's/^MEM_THRESHOLD=.*/MEM_THRESHOLD=100/' .env
         ./check.sh >/dev/null 2>&1
         assert_eq "服务正常时巡检退出码" 0 "$?"
+        if [[ -f "$ENV_BAK" ]]; then cp "$ENV_BAK" .env; fi
 
         B_AL="$(wc -l < "$AL" 2>/dev/null || echo 0)"
         docker compose stop web >/dev/null 2>&1
