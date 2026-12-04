@@ -154,6 +154,22 @@ if want m2 || want all; then
         assert_eq ".gz 独立 IP" 5 "$(csv_val "$OUT_GZ/summary.csv" unique_ips)"
         assert_eq ".gz 与明文 summary 完全一致" "" "$(diff "$CSV" "$OUT_GZ/summary.csv" 2>&1)"
 
+        # 后缀大小写不敏感：.GZ 曾被当纯文本读，六类指标全 0、退出码却是 0（假结果，D-12）
+        cp "$TMP/tiny.log.gz" "$TMP/tiny.GZ"
+        OUT_GZU="$TMP/m2gzu"; mkdir -p "$OUT_GZU"
+        ./analyze.sh --log "$TMP/tiny.GZ" --out "$OUT_GZU" >/dev/null 2>&1
+        assert_eq ".GZ 退出码" 0 "$?"
+        assert_eq ".GZ 总请求数" 8 "$(csv_val "$OUT_GZU/summary.csv" total_requests)"
+        assert_eq ".GZ 与明文 summary 完全一致" "" "$(diff "$CSV" "$OUT_GZU/summary.csv" 2>&1)"
+
+        # 后缀写着 .gz、内容却是明文：必须报错退出 1，不能静默出全 0 报告。
+        # 退出码 1 不够——文件不存在也是 1，所以必须同时断言报错文案，
+        # 否则 cp 失败、源文件缺失时这条会"因为别的原因返回 1"而假通过。
+        cp "$LOG" "$TMP/fake.gz"
+        ./analyze.sh --log "$TMP/fake.gz" --out "$TMP/m2fake" > "$TMP/fake.out" 2>&1
+        assert_eq "伪装 .gz 的明文退出码" 1 "$?"
+        assert_eq "伪装 .gz 的报错可读" 1 "$(grep -c '不是 gzip' "$TMP/fake.out")"
+
         # 空日志不能崩，且各项为 0
         : > "$TMP/empty.log"
         OUT_E="$TMP/m2e"; mkdir -p "$OUT_E"
