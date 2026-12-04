@@ -151,19 +151,29 @@ wait_healthy() {
 
 verify_access() {
     begin_step "5/6 触发访问并等访问日志"
-    local code lines i
+    local code lines base i alog
+    alog="$LOG_DIR/access.log"
+    # 基线：重复部署时 access.log 已有历史内容。原实现只判"行数 > 0"，
+    # 于是本次请求没落盘（卷没挂上、目录不可写、日志被打到容器内层）也会判过，
+    # 第 6 步照样拿旧日志出报告——数字对不上却 rc=0，属于典型假绿。
+    # 现在必须看到行数比基线增长；行数减少视为日志轮转，同样按"未确认写入"处理。
+    base="$(wc -l < "$alog" 2>/dev/null || echo 0)"
+    base="${base//[!0-9]/}"
+    base="${base:-0}"
     code="$(curl -sS -o /dev/null -w '%{http_code}' "http://localhost:${WEB_PORT}/" 2>/dev/null || true)"
     [[ "$code" == "200" ]] || die "访问验证" "GET http://localhost:${WEB_PORT}/ 返回 ${code:-无响应}"
-    lines=0
+    lines="$base"
     for (( i = 1; i <= LOG_WAIT; i++ )); do
-        lines="$(wc -l < "$LOG_DIR/access.log" 2>/dev/null || echo 0)"
-        [[ "${lines:-0}" -gt 0 ]] && break
+        lines="$(wc -l < "$alog" 2>/dev/null || echo 0)"
+        lines="${lines//[!0-9]/}"
+        lines="${lines:-0}"
+        if (( lines > base )); then break; fi
         sleep 1
     done
-    if [[ "${lines:-0}" -le 0 ]]; then
-        die "访问验证" "首页 200 但 ${LOG_DIR#"$REPO_ROOT"/}/access.log 仍为空（检查日志卷与目录权限）"
+    if (( lines <= base )); then
+        die "访问验证" "首页 200 但 ${alog#"$REPO_ROOT"/} 未新增（基线 ${base} 行，仍 ${lines} 行）：本次请求没落盘，检查日志卷挂载与目录权限"
     fi
-    log "   首页 200，access.log ${lines} 行"
+    log "   首页 200，access.log 新增 $((lines - base)) 行（${base} → ${lines}）"
     end_step "访问验证"
 }
 
