@@ -3,7 +3,8 @@
 # 选 alpine 而不是 Debian 版的两个理由：
 #   1. alpine 自带 busybox wget，healthcheck 不需要额外装包；
 #      nginx:latest（Debian）既没有 curl 也没有 wget（见 docs/risks.md R13）
-#   2. 体积约 50MB，离课程 300MB 上限很远
+#   2. 体积实测 73.7MB（2026-12-02，docker images logops-web:1.0），离课程 300MB 上限很远
+#      注意：不要写"约 50MB"这类按基础镜像估算的数，DEV-004 就是估算值与实测值打架
 #
 # 非 root 的三处配套改动（见 conf/nginx.conf 顶部注释）：
 #   listen 8080、pid 放 /tmp、temp_path 放 /tmp
