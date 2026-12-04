@@ -1,6 +1,6 @@
 # 12-02 审计与展演计划 —— ops-monitor（rxa）
 
-> 阶段：audit（12-02 接口冻结后工作计划 + 展演形式）。负责文件：`check.sh`、`conf/crontab`、`tools/genlogs.sh`、m5 测试节。
+> 阶段：audit（接口冻结后的工作计划 + 展演形式）。负责文件：`check.sh`、`conf/crontab`、`tools/genlogs.sh`、m5 测试节。
 > 环境说明：本机 Windows 无 WSL/Docker，实跑复核在 ECS（Ubuntu 22.04.5，Docker 29.9.2，Compose v5.6.1）；本机只做静态检查（`bash -n`、`shellcheck` 需在 Linux 侧跑）。
 
 ## 1 功能认知
@@ -8,24 +8,24 @@
 - **我负责**：`check.sh`（四项巡检判定 + 告警落盘 + 退出码）、`conf/crontab`（定时任务模板，只给模板不自动安装）、`tools/genlogs.sh`（确定性样例日志生成器）、`tests/run-tests.sh` 的 m5 测试节。
 - **我不碰**：`analyze.sh`（lsy）、`compose.yml`/`Dockerfile`/`conf/nginx.conf`（zy）、`init.sh`/`deploy.sh`（yy）、测试框架本身（zww）。跨文件改动先提 Issue，不在自己 PR 里顺手改。
 - **阈值与服务名只从 `.env` 读**：`.env.example:11` `WEB_PORT=8080`、`:17` `WEB_SERVICE=web`、`:22` `DISK_THRESHOLD=80`、`:23` `MEM_THRESHOLD=90`；脚本内不写死端口、服务名、阈值（规约 §5.1-5）。
-- **判定口径（PROPOSED，未冻结前不写死比较符）**：磁盘 `df -P / | awk 'NR==2{gsub(/%/,"",$5);print $5}'`；内存 `free | awk '/Mem:/{printf "%d",$3/$2*100}'`；容器 `docker compose ps --status running | grep -q "${WEB_SERVICE}"`；端口 `ss -ltn | grep -q ":${WEB_PORT} "`。
-- **我的判断**：阈值数值 80/90 已在 `.env.example` 冻结，可以直接读；但比较符（`>` 还是 `>=`）仍挂在 D-10，写判定那一行前必须先拿到结论，不替组长拍板。另外 `LOG_MAX_SIZE`/`LOG_MAX_FILE` 只约束容器 json 日志，不是 `access.log` 轮转，我不在巡检里做日志清理。
+- **判定口径（PROPOSED，未冻结前不写死比较符）**：磁盘 `df -P / | awk 'NR==2{gsub(/%/,"",$5);print $5}'`；内存 `free | awk '/^Mem:/{printf "%d",$3/$2*100}'`（无 `free` 时用 `/proc/meminfo` 的 `MemAvailable` 兜底）；容器 `docker compose ps --all --format '{{.Service}} {{.State}}' | awk -v s="$WEB_SERVICE" '$1==s{print $2}'`，只认 service 名不认容器名；端口优先 `ss -ltn`，无 `ss` 用 `netstat` 兜底，再退 `docker compose port`。
+- **我的判断**：阈值数值 80/90 已在 `.env.example` 冻结，可以直接读；但比较符（`>` 还是 `>=`）仍挂在 D-10，复核判定分支前必须先拿到结论，不替组长拍板。另外 `LOG_MAX_SIZE`/`LOG_MAX_FILE` 只约束容器 json 日志，不是 `access.log` 轮转，我不在巡检里做日志清理。
 
 ### 1.1 必答三问（规约 §4 ops-monitor）
 
 **① `alert.log` 一行长什么样，字段从哪来**
 
-格式：`ISO时间 类型 实测值 阈值`。示例（待真机触发后替换为原始输出）：
+格式：`ISO时间 [类型] 实测 x 阈值 y`（与基线 `check.sh` 的 `record_alert` 一致）。示例（待真机触发后替换为原始输出）：
 
 ```text
-2026-12-02T15:30:01+08:00 DISK 92 80
-2026-12-02T15:30:01+08:00 CONTAINER web-not-running web
+2026-12-02T15:30:01+08:00 [磁盘] 实测 92% 阈值 80%
+2026-12-02T15:30:01+08:00 [容器] 实测 exited 阈值 running
 ```
 
-- 时间：脚本内 `date +%Y-%m-%dT%H:%M:%S%z` 生成；
-- 类型：`DISK` / `MEM` / `CONTAINER` / `PORT`，对应四个判定函数；
-- 实测值：判定命令现场取到的磁盘/内存百分比，或容器/端口的实际状态；
-- 阈值：从 `.env` 读到的 `DISK_THRESHOLD`/`MEM_THRESHOLD`/`WEB_SERVICE`/`WEB_PORT`。
+- 时间：脚本内 `date -Is` 生成（取不到时回退 `date`）；
+- 类型：`磁盘` / `内存` / `容器` / `端口`，对应四个判定函数，落盘时包一层 `[]`；
+- 实测值：磁盘/内存取现场百分比（带 `%`）；容器取 compose 查到的状态（如 `running`/`exited`/`absent`）；端口取监听状态；
+- 阈值：磁盘/内存为 `.env` 读到的 `DISK_THRESHOLD`/`MEM_THRESHOLD`（带 `%`）；容器固定 `running`；端口为 `${WEB_PORT} 监听`。
 - 追加写 `data/logs/alert.log`，不覆盖；`.env` 缺失时用默认值并警告，不报错退出。
 
 **② cron 与交互环境的三个差异**
@@ -46,11 +46,11 @@
 
 | # | 步骤 | 可复制命令 | 期望 | 依赖 |
 |---|---|---|---|---|
-| 1 | 同步基线、静态检查骨架 | `git switch main && git pull --ff-only`；`bash -n check.sh tools/genlogs.sh`；`shellcheck -x check.sh tools/genlogs.sh` | 语法通过、shellcheck 零告警；工作区先对齐 main 51/51 | 无 |
-| 2 | 填四项判定 + 告警落盘，真机触发告警分支 | `set -a; . ./.env; set +a`；`docker stop web && ./check.sh; echo "exit=$?"`；`tail -3 data/logs/alert.log`；`docker start web` | 停容器后 `exit=1`；`alert.log` 追加含实测值与阈值的一行 | M4 `web` 容器就绪；D-10 比较符结论 |
-| 3 | 写 `conf/crontab` 模板，干净环境复跑 | `env -i /bin/bash -c "cd $(pwd) && ./check.sh"; echo "exit=$?"`；`crontab -l 2>/dev/null \| grep -c logops` | `env -i` 下退出码与交互一致；本机未执行 `crontab <file>`，grep 计数 0 | D-11 是否保留日报条目 |
-| 4 | 写 `tools/genlogs.sh` 生成逻辑 | `tools/genlogs.sh --lines 100 --days 2 --out /tmp/sample.log && wc -l /tmp/sample.log` | 行数与 `--lines` 一致、固定 seed 可复跑、含 ≥1 坏行；不写 `data/logs/` | 无 |
-| 5 | 补 m5 测试节（≥2 条断言 + 1 条反向路径） | `./tests/run-tests.sh m5; echo "exit=$?"` | 告警触发用例（停容器 exit 1）+ cron 环境模拟用例通过；断言用 `assert_eq "描述" "常量期望" "实际"` | 步骤 2/3 完成 |
+| 1 | 同步基线、静态检查已有脚本 | `git switch main && git pull --ff-only`；`bash -n check.sh conf/crontab`；`shellcheck -x check.sh` | 语法通过、shellcheck 零告警；工作区先对齐 main 最新断言数（旧分支 47 项不可作数） | 无 |
+| 2 | 复核基线四项判定，真机触发告警分支 | `set -a; . ./.env; set +a`；`docker stop web && ./check.sh; echo "exit=$?"`；`tail -3 data/logs/alert.log`；`docker start web` | 停容器后 `exit=1`；`alert.log` 追加一行 `[容器] 实测 exited 阈值 running` 格式 | M4 `web` 容器就绪；D-10 比较符结论 |
+| 3 | 复核 `conf/crontab` 模板，干净环境复跑 | `env -i /bin/bash -c "cd $(pwd) && ./check.sh"; echo "exit=$?"`；`crontab -l 2>/dev/null \| grep -c logops` | `env -i` 下退出码与交互一致；本机未执行 `crontab <file>`，grep 计数 0 | D-11 是否保留日报条目 |
+| 4 | 补 `tools/genlogs.sh` 生成逻辑（基线尚无此文件） | `tools/genlogs.sh --lines 100 --days 2 --out /tmp/sample.log && wc -l /tmp/sample.log` | 行数与 `--lines` 一致、固定 seed 可复跑、含 ≥1 坏行；不写 `data/logs/` | 无 |
+| 5 | 补 m5 断言：反向路径 + 首错不退双故障 | `./tests/run-tests.sh m5; echo "exit=$?"` | 现有停容器 exit 1、`env -i` 用例通过；新增反向路径与双故障两行告警断言；断言用 `assert_eq "描述" "常量期望" "实际"` | 步骤 2/3 完成 |
 
 ## 3 问题 / 待协商
 
@@ -60,9 +60,9 @@
 | D-11 | cron 是否挂"每天出报告"条目（`5 1 * * *`） | 查 `conf/crontab` 模板条目 | 期望对齐项目目标①"每天自动出报告"；实际日报条目待裁决 | 巡检 `*/5` 必做；日报条目裁决后保留或删除 | 组长 + lsy |
 | NEW-ops-monitor-1 | 样例日志是否入库（约 9.3MB，超 1MB 红线） | `tools/genlogs.sh --lines 100000 ...` 后查仓库体积 | 期望不污染真实统计；实际 `data/logs/` 被 `.gitignore` 静默忽略 | 不入库，只在脚本注释/报告里写生成命令 | 组长 + zww |
 | NEW-ops-monitor-2 | cron 安装说明写进 README 还是 deploy 提示 | 查 README 巡检小节 | 期望演示时不遗漏安装步骤；实际位置未定 | 写进 README 巡检小节；脚本只打印命令，不自动装 | 组长 + yy |
-| DEV-001 | 本机 Windows 无 WSL/Docker，无法在本机实跑巡检与告警分支 | `docker info` / `wsl -l -v` | 期望本机可复跑；实际命令不可用，告警用例只能上 ECS 真机补 | 静态检查在本机，真机复核统一走 ECS；报告证据只贴 ECS 原始输出 | 本人（环境限制，非代码缺陷） |
+| （待编号） | 本机 Windows 无 WSL/Docker，无法在本机实跑巡检与告警分支 | `docker info` / `wsl -l -v` | 期望本机可复跑；实际命令不可用，告警用例只能上 ECS 真机补 | 静态检查在本机，真机复核统一走 ECS；报告证据只贴 ECS 原始输出 | 本人（环境限制，非代码缺陷） |
 
-> DEV-001 待 `docs/team/dev-issues.md` 建账后补登编号；报告里只引编号，不展开过程。
+> 上条环境类开发问题暂不占用 DEV 编号：`docs/team/dev-issues.md` 台账尚未合入 main，且 DEV-001～005 已被基线占用；待台账合入后按 `DEV-NNN` 补登，报告里只引编号，不展开过程。
 
 ## 4 验证证据
 
@@ -76,7 +76,7 @@ bash ./tests/run-tests.sh all
 结果：51 通过，0 失败，0 跳过（ECS，origin/main 626d295）
 ```
 
-> 本人骨架的 `bash -n`、`shellcheck`、`docker stop` 告警用例、`env -i` 模拟、m5 断言，待 M4 容器就绪后在 ECS 补跑，原始命令+输出+退出码贴进下一节点报告；未跑过的项标"未验证"，不写"应该通过"。
+> 基线脚本的 `bash -n`、`shellcheck`、`docker stop` 告警用例、`env -i` 模拟、m5 断言，待基线分支合入 main、M4 容器就绪后在 ECS 补跑，原始命令+输出+退出码贴进下一节点报告；未跑过的项标"未验证"，不写"应该通过"。
 
 ## 5 展演形式与讲解提纲（为讲稿铺垫）
 
@@ -99,7 +99,7 @@ bash ./tests/run-tests.sh all
 
 | 结论 | 类别 |
 |---|---|
-| 基线 51/51 在 ECS 复跑通过（规约 §9.1 读数） | ①已验证 |
-| `check.sh`/`tools/genlogs.sh` 骨架在旧分支就位，四项判定与生成逻辑为占位，未在真机跑告警分支 | ②未充分验证 |
-| `conf/crontab` 模板、m5 测试节、`genlogs.sh` 逐行生成逻辑尚未实现 | ③未实现 |
+| 基线 51/51 在 ECS 复跑通过（规约 §9.1 读数）；`.env.example` 端口/服务名/阈值行号已在最新 main 核对一致 | ①已验证 |
+| 基线 `check.sh` 四项判定、`conf/crontab` 模板、m5 基础断言已在 `feat`/`test` 分支落地，但尚未合入 main，告警分支、`env -i` 用例未在本机真机复跑 | ②未充分验证 |
+| `tools/genlogs.sh` 逐行生成逻辑；m5 反向路径与首错不退双故障断言；本机真机告警用例 | ③未实现 |
 | D-10 比较符、D-11 日报条目、样例日志入库方式、cron 说明位置 | ④待裁决 |
