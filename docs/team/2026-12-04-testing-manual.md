@@ -46,7 +46,7 @@
 
 ```bash
 # 一律在 WSL 里做，不要在 /mnt/d 上跑容器（9p 挂载会让日志权限失效）
-rm -rf ~/logops-t && git clone -b rc1-integration /mnt/d/桌面/大三上/linux/logops ~/logops-t
+rm -rf ~/logops-t && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-t
 cd ~/logops-t && ./init.sh
 ./deploy.sh
 ./tests/run-tests.sh all; echo "exit=$?"
@@ -76,7 +76,7 @@ cp data/logs/access.log /tmp/access.bak 2>/dev/null || true
 |---|---|---|---|
 | 1 | 读契约 | 看 `PROJECT_SPEC.md` 对应章节 + 自己那份 `guides/<role>.md` | 能说出本条用例的期望值从哪来 |
 | 2 | 建分支 | `git switch -c test/<role>-1204 rc1-integration` | 分支基于 `rc1-integration` |
-| 3 | 跑基线 | `./tests/run-tests.sh all; echo "exit=$?"` | 82/0/0，rc=0；不是就停下来查环境 |
+| 3 | 跑基线 | `./tests/run-tests.sh all; echo "exit=$?"` | 86 通过 / 0 失败 / 1 跳过（共 87），rc=0；不是就停下来查环境 |
 | 4 | 按清单执行 | 逐条跑第 1.1 节自己的条目 | 每条都有「命令 + 输出 + 退出码」 |
 | 5 | 记录 | 边跑边填第 6 节模板第 3 节表格 | 不靠回忆补写 |
 | 6 | 必红验证 | 见下框 | 四条都看到失败 |
@@ -94,6 +94,44 @@ docker compose stop web && ./check.sh; echo $?            # 期望 1，alert.log
 ```
 
 > 注意：`cmd | tail` 的 `$?` 是 `tail` 的退出码，会把失败吞掉（DEV-009）。取退出码必须 `cmd > /tmp/o 2>&1; echo $?`，再 `cat /tmp/o`。
+
+---
+
+## 3.5 组长自查动线：按课程 7.2 的六步排练（lead 专用）
+
+课程现场演示固定六步、缺一步扣分，所以**你的测试顺序不是按模块，而是按演示顺序**。在干净副本上从 clone 开始走一遍，每步记下读数：
+
+```bash
+# 副本分支：合并完成前用 test/baseline-1205（= rc1-integration + 五个修复），合并后用 main。
+# 不要用 main：2026-12-04 的 main（a1a00f6）缺 check.sh / deploy.sh / compose.yml / conf/crontab，
+# 克隆它会在第 4—6 步连续报 "No such file" 与 "no configuration file provided"（成员实测如此）。
+rm -rf ~/logops-demo && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-demo
+cd ~/logops-demo
+
+# 第 3 步之前必须让数据就位：全新 clone 的 data/logs 只有 .gitkeep
+awk 'BEGIN{srand(20261204);split("200 200 200 200 304 404 500",st," ");split("/ /healthz /report/ /static/app.js /api/list",u," ");for(i=0;i<100000;i++){printf "10.0.%d.%d - - [04/Dec/2026:%02d:%02d:%02d +0800] \"GET %s HTTP/1.1\" %s %d \"-\" \"UA\"\n",int(i/250)%200,i%250,int(i/12)%24,i%60,(i*7)%60,u[int(rand()*5)+1],st[int(rand()*7)+1],int(rand()*5000)}}' > data/logs/access.log
+wc -l < data/logs/access.log        # 100000
+```
+
+| 步 | 动作（照课程 7.2 顺序） | 命令 | 期望读数 | 现场要讲的一句 |
+|---|---|---|---|---|
+| 1 | 打开仓库 | `git log --oneline -8`；`ls`；`sed -n '1,20p' README.md` | 提交信息是"模块 动词 对象"，README 三条命令可照抄 | 先讲四个脚本怎么分工，不先讲代码 |
+| 2 | 跑两次 init | `./init.sh; echo $?; ./init.sh; echo $?` | 两次都 rc=0；第二次出现「已存在，跳过」，`.env` 的 `DB_PASSWORD` 前后一致（`md5sum .env`） | 幂等靠 `init.sh:104` 的 `if [[ -f "$ENV_FILE" ]]`，不是靠 `|| true` |
+| 3 | 现场分析 | `./analyze.sh --log data/logs/access.log --out out` | rc=0；`out/report.md` 有 5 个 `##` 节（总览/TOP/状态码/5xx/按小时）+ 头部表，六类指标都指得到；`wc -l out/summary.csv` = 12 | 报一个数并当场复算 2xx：`awk '$9 ~ /^2/' data/logs/access.log \| wc -l`，与「2xx 成功」一致 |
+| 4 | 一键部署 | `./deploy.sh` | 六步全过，打印 `http://localhost:8080/`；`docker compose ps` 为 `Up (healthy)` | 讲"等 healthy 是靠轮询 `docker inspect`，不是 `sleep 30`" |
+| 5 | 制造故障 | `docker compose stop web && ./check.sh; echo $?` | **rc=1**；`tail -3 data/logs/alert.log` 有 `[容器] 实测 exited 阈值 running` | 讲"四项全跑完才退出，一次报全"；随后 `docker compose start web` 恢复 |
+| 6 | 讲数据落在哪 | `docker inspect -f '{{json .Mounts}}' $(docker compose ps -q web)` | 两个 bind：`data/logs`→`/var/log/nginx`、`out`→`.../report` | 讲"日志卷必须 rw，报告卷才 ro；重启不丢是因为落在宿主目录" |
+
+**两个现场易翻车的点**：
+
+1. 课程原文第 5 步写 `docker stop web`，本项目容器名是 `<目录名>-web-1`，直接敲会 `No such container`。**用 `docker compose stop web`**，被问就说"用 compose 操作服务名，不依赖运行时生成的容器名"。
+2. 部署前先确认 8080 没被别的容器占（`docker ps --format '{{.Names}} {{.Ports}}' | grep 8080`），否则第 4 步会卡到 90s 超时才失败。
+
+```bash
+# 排练完的收尾（不留现场垃圾）
+docker compose down            # 不带 -v
+rm -rf ~/logops-demo
+```
 
 ---
 
@@ -217,9 +255,9 @@ bash -n ./*.sh && shellcheck -x ./*.sh; echo $?
 
 ## 6 测试报告统一模板（复制即用）
 
-文件名：`docs/team/reports/2026-12-04-test-<role>.md`；结构与 `submission-spec.md` §3 的五段一致，**第 6 节问题清单是本次新增的集中展示区**。
+文件名：`docs/team/reports/2026-12-04-test-<role>.md`；前五节与 `submission-spec.md` §3 的五个模块**同序同名**，第 6 节「问题清单」是本次新增的集中展示区，固定放最末。
 
-```markdown
+````markdown
 # 2026-12-04 测试报告 —— <role>（<姓名缩写>）
 
 > 一句话结论：<范围> 共 <N> 条，通过 <a>、失败 <b>、跳过 <c>；发现 <d> 个问题，最严重的是 <T-role-01>。
@@ -234,20 +272,23 @@ bash -n ./*.sh && shellcheck -x ./*.sh; echo $?
 |---|---|---|---|---|
 | 1 | | | | |
 
-## 3 用例执行记录
+## 3 问题/待协商（只放索引，详情见第 6 节）
+| 编号 | 一句话 | 严重度 | 状态 |
+|---|---|---|---|
+| T-<role>-01 | <现象一句话> | P0/P1/P2 | OPEN |
+
+## 4 验证证据
 | 编号 | 用例 | 命令 | 期望 | 实际 | 退出码 | 判定 | 证据 |
 |---|---|---|---|---|---|---|---|
 | 2.1 | 六类指标齐全 | `grep -c '^## [1-5] ' out/report.md` | 5 | 5 | 0 | PASS | /tmp/o-21.txt |
+| 2.2 | ... | ... | ... | ... | ... | FAIL(T-<role>-01) | /tmp/fail-T-01.md |
 
-> 问题详情不写在这里，只在末尾第 6 节展开；本表「判定」列失败时填问题编号（如 `FAIL(T-scripts-b-1)`）。
+> 本表只放读数；失败行在「判定」列填问题编号，展开写在末尾第 6 节。
 
-## 4 未完成与原因
-| 项 | 状态 | 原因 | 补做计划 |
-|---|---|---|---|
-| 例：cron 真实周期 | 未覆盖 | 需等 5 分钟，本轮时间不够 | 合并后由 lead 验 |
-
-## 5 风险与阻塞
-- <风险：触发条件 / 影响 / 当前规避>
+## 5 四类标注
+| 交付物 | 标注 | 证据 |
+|---|---|---|
+| <文件/功能> | ①已验证 ②已实现未充分验证 ③尚未实现 ④设计待裁决 | <命令或报告位置> |
 
 ## 6 问题清单（本次发现，集中展示）
 ### T-<role>-01 <一句话标题>
@@ -267,11 +308,9 @@ bash -n ./*.sh && shellcheck -x ./*.sh; echo $?
 - **建议修复**：<改什么、怎么验、要不要加断言>
 - **状态**：OPEN / 已修（提交 `<hash>`）/ 转 D-xx 待裁决
 
-## 7 四类标注
-| 交付物 | 标注 | 证据 |
-|---|---|---|
-| <文件/功能> | ①已验证 ②已实现未充分验证 ③尚未实现 ④设计待裁决 | <命令或报告位置> |
-```
+### T-<role>-02 <一句话标题>
+（同上结构；没有第二个问题就删掉本节标题下多余内容，不许留空壳）
+````
 
 标注取值只有四个（①—④），与 `PROJECT_SPEC.md` 的 ACCEPTED / PROPOSED / OPEN 三态对应，不许自造词。
 
