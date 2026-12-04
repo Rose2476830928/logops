@@ -97,6 +97,37 @@ docker compose stop web && ./check.sh; echo $?            # 期望 1，alert.log
 
 ---
 
+## 3.5 组长自查动线：按课程 7.2 的六步排练（lead 专用）
+
+课程现场演示固定六步、缺一步扣分，所以**你的测试顺序不是按模块，而是按演示顺序**。在干净副本上从 clone 开始走一遍，每步记下读数：
+
+```bash
+rm -rf ~/logops-demo && git clone -b main /mnt/d/桌面/大三上/linux/logops ~/logops-demo
+cd ~/logops-demo
+```
+
+| 步 | 动作（照课程 7.2 顺序） | 命令 | 期望读数 | 现场要讲的一句 |
+|---|---|---|---|---|
+| 1 | 打开仓库 | `git log --oneline -8`；`ls`；`sed -n '1,20p' README.md` | 提交信息是"模块 动词 对象"，README 三条命令可照抄 | 先讲四个脚本怎么分工，不先讲代码 |
+| 2 | 跑两次 init | `./init.sh; echo $?; ./init.sh; echo $?` | 两次都 rc=0；第二次出现「已存在，跳过」，`.env` 的 `DB_PASSWORD` 前后一致（`md5sum .env`） | 幂等靠 `init.sh:104` 的 `if [[ -f "$ENV_FILE" ]]`，不是靠 `|| true` |
+| 3 | 现场分析 | `./analyze.sh --log data/logs/access.log --out out` | rc=0；`out/report.md` 有 5 个 `##` 节（总览/TOP/状态码/5xx/按小时）+ 头部表，六类指标都指得到；`wc -l out/summary.csv` = 12 | 报一个数并当场复算 2xx：`awk '$9 ~ /^2/' data/logs/access.log \| wc -l`，与「2xx 成功」一致 |
+| 4 | 一键部署 | `./deploy.sh` | 六步全过，打印 `http://localhost:8080/`；`docker compose ps` 为 `Up (healthy)` | 讲"等 healthy 是靠轮询 `docker inspect`，不是 `sleep 30`" |
+| 5 | 制造故障 | `docker compose stop web && ./check.sh; echo $?` | **rc=1**；`tail -3 data/logs/alert.log` 有 `[容器] 实测 exited 阈值 running` | 讲"四项全跑完才退出，一次报全"；随后 `docker compose start web` 恢复 |
+| 6 | 讲数据落在哪 | `docker inspect -f '{{json .Mounts}}' $(docker compose ps -q web)` | 两个 bind：`data/logs`→`/var/log/nginx`、`out`→`.../report` | 讲"日志卷必须 rw，报告卷才 ro；重启不丢是因为落在宿主目录" |
+
+**两个现场易翻车的点**：
+
+1. 课程原文第 5 步写 `docker stop web`，本项目容器名是 `<目录名>-web-1`，直接敲会 `No such container`。**用 `docker compose stop web`**，被问就说"用 compose 操作服务名，不依赖运行时生成的容器名"。
+2. 部署前先确认 8080 没被别的容器占（`docker ps --format '{{.Names}} {{.Ports}}' | grep 8080`），否则第 4 步会卡到 90s 超时才失败。
+
+```bash
+# 排练完的收尾（不留现场垃圾）
+docker compose down            # 不带 -v
+rm -rf ~/logops-demo
+```
+
+---
+
 ## 4 各成员测试清单
 
 ### 4.1 yy — scripts-a（M1 + M5 部署）
