@@ -1,0 +1,19 @@
+# logops 巡检与日报的 crontab 模板
+#
+# 安装（不自动安装：改用户 crontab 属越权动作）：
+#   sed "s|@REPO@|$(pwd)|g" conf/crontab > /tmp/logops.cron && crontab /tmp/logops.cron
+#   crontab -l            # 确认
+#
+# 约定（PROJECT_SPEC §13）：全部绝对路径；每行以 cd <仓库根> && 开头；
+# % 必须转义为 \%（crontab 里 % 表示换行，不转义会被截断）；输出重定向到 data/logs/。
+
+SHELL=/bin/bash
+# cron 的默认 PATH 只有 /usr/bin:/bin，docker 常在 /usr/local/bin，必须显式给出
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+# 每 5 分钟巡检一次：正常退出 0，有告警退出 1
+# check.sh 的 1 表示"有告警"，不是"脚本坏了"；两种情况都要看 alert.log 才能区分
+*/5 * * * * cd @REPO@ && ./check.sh >> data/logs/cron-check.log 2>&1
+
+# 每天 01:05 出一次日报（D-11 仍为 OPEN，按建议值挂上，合并前需落表）
+5 1 * * * cd @REPO@ && ./analyze.sh --log data/logs/access.log --out out/$(date +\%F) >> data/logs/cron-report.log 2>&1
