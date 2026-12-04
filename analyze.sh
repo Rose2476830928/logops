@@ -86,10 +86,24 @@ setup_reader() {
     esac
 }
 
-# 一次扫描算出：总行数、无法解析行数、独立 IP、2xx/3xx/4xx/5xx、峰值小时
+# 一次扫描算出：总行数、无法解析行数、独立 IP、2xx/3xx/4xx/5xx、峰值小时、覆盖时段首末
+# 覆盖时段（D-03）按 $4 的真值取最小/最大，不按文件顺序取首末行：
+# 日志可能跨天且不严格有序，取首末行会把"覆盖时段"报成一个比实际更窄的区间
 calc_core() {
     local out
     out="$("${READER[@]}" "$LOG_FILE" | awk '
+        # 把 "[24/Nov/2026:10:00:00" 转成可比较的 YYYYMMDDHHMMSS；解析不了返回空串
+        function tkey(s,   p, mon, hms, m) {
+            sub(/^\[/, "", s)
+            split(s, p, "/")
+            if (p[1] !~ /^[0-9][0-9]$/) return ""
+            if (p[2] !~ /^[A-Z][a-z][a-z]$/) return ""
+            mon = index("JanFebMarAprMayJunJulAugSepOctNovDec", p[2])
+            if (mon == 0) return ""
+            m = (mon + 2) / 3
+            split(p[3], hms, ":")
+            return sprintf("%04d%02d%02d%02d%02d%02d", hms[1] + 0, m, p[1] + 0, hms[2] + 0, hms[3] + 0, hms[4] + 0)
+        }
         NF == 0 { next }
         {
             total++
@@ -102,6 +116,11 @@ calc_core() {
             else if (k == "5") s5++
             n = split($4, t, ":")
             if (n >= 2 && t[2] ~ /^[0-9][0-9]$/) hour[t[2]]++
+            tk = tkey($4)
+            if (tk != "") {
+                if (first == "" || tk < first) { first = tk; firsts = $4 }
+                if (last  == "" || tk > last)  { last  = tk; lasts  = $4 }
+            }
         }
         END {
             u = 0
@@ -112,9 +131,14 @@ calc_core() {
                 # 单纯 hour[h] > pc 会让峰值小时随 awk 实现而漂移
                 if (hour[h] > pc || (hour[h] == pc && h < ph)) { pc = hour[h]; ph = h }
             }
-            printf "%d %d %d %d %d %d %d %s %d\n", total + 0, bad + 0, u + 0, s2 + 0, s3 + 0, s4 + 0, s5 + 0, ph, pc + 0
+            if (firsts == "") firsts = "-"
+            if (lasts == "") lasts = "-"
+            printf "%d %d %d %d %d %d %d %s %d %s %s\n", total + 0, bad + 0, u + 0, s2 + 0, s3 + 0, s4 + 0, s5 + 0, ph, pc + 0, firsts, lasts
         }')"
-    read -r TOTAL BAD UNIQ_IPS S2 S3 S4 S5 PEAK_HOUR PEAK_COUNT <<< "$out" || true
+    read -r TOTAL BAD UNIQ_IPS S2 S3 S4 S5 PEAK_HOUR PEAK_COUNT FIRST_TS LAST_TS <<< "$out" || true
+    # D-01：四类占比的分母是"有效请求数"，不是总行数；坏行既不属于任何一类，
+    # 又留在总行数里，会让四类占比合计只有 50%（坏行占一半时）
+    VALID=$(( TOTAL - BAD ))
 }
 
 # 一次扫描把四类明细写进 details.tsv，带类型前缀 Q=URL S=状态码 E=5xx H=小时
@@ -206,23 +230,26 @@ write_report() {
         printf '| 生成时间 | %s |\n' "$(date -Is 2>/dev/null || date)"
         printf '| 生成命令 | `./analyze.sh --log %s --top %s --out %s` |\n' "$LOG_FILE" "$TOP_N" "$OUT_ARG"
         printf '| 总请求数 | %s |\n' "$TOTAL"
+        printf '| 有效请求数 | %s |\n' "$VALID"
         printf '| 独立 IP | %s |\n' "$UNIQ_IPS"
-        printf '| 无法解析行 | %s |\n\n' "$BAD"
+        printf '| 无法解析行 | %s |\n' "$BAD"
+        printf '| 覆盖时段 | %s ~ %s |\n\n' "$FIRST_TS" "$LAST_TS"
 
         printf '## 1 总览\n\n'
         printf '| 指标 | 数值 | 占比 |\n|---|---|---|\n'
-        printf '| 总请求数 | %s | 100.00%% |\n' "$TOTAL"
-        printf '| 2xx 成功 | %s | %s%% |\n' "$S2" "$(pct "$S2" "$TOTAL")"
-        printf '| 3xx 重定向 | %s | %s%% |\n' "$S3" "$(pct "$S3" "$TOTAL")"
-        printf '| 4xx 客户端错误 | %s | %s%% |\n' "$S4" "$(pct "$S4" "$TOTAL")"
-        printf '| 5xx 服务端错误 | %s | %s%% |\n\n' "$S5" "$(pct "$S5" "$TOTAL")"
+        # 占比一列的分母统一是有效请求数（D-01），四类合计恒为 100.00%；
+        # "有效请求数"只在头部表出现一次，避免在 §1 里再占一行被当成第五类相加
+        printf '| 2xx 成功 | %s | %s%% |\n' "$S2" "$(pct "$S2" "$VALID")"
+        printf '| 3xx 重定向 | %s | %s%% |\n' "$S3" "$(pct "$S3" "$VALID")"
+        printf '| 4xx 客户端错误 | %s | %s%% |\n' "$S4" "$(pct "$S4" "$VALID")"
+        printf '| 5xx 服务端错误 | %s | %s%% |\n\n' "$S5" "$(pct "$S5" "$VALID")"
 
         printf '## 2 TOP %s URL\n\n' "$TOP_N"
         printf '| 排名 | URL | 请求数 | 占比 |\n|---|---|---|---|\n'
         ts=0
         while IFS=$'\t' read -r cnt u; do
             ts=$((ts + 1))
-            printf '| %s | `%s` | %s | %s%% |\n' "$ts" "$u" "$cnt" "$(pct "$cnt" "$TOTAL")"
+            printf '| %s | `%s` | %s | %s%% |\n' "$ts" "$u" "$cnt" "$(pct "$cnt" "$VALID")"
         done < "$TMPD/top.tsv"
         if [[ "$ts" -eq 0 ]]; then
             printf '| - | （无数据） | 0 | 0.00%% |\n'
@@ -234,7 +261,7 @@ write_report() {
         ts=0
         while IFS=$'\t' read -r u cnt; do
             ts=$((ts + 1))
-            printf '| %s | %s | %s%% |\n' "$u" "$cnt" "$(pct "$cnt" "$TOTAL")"
+            printf '| %s | %s | %s%% |\n' "$u" "$cnt" "$(pct "$cnt" "$VALID")"
         done < "$TMPD/status.tsv"
         if [[ "$ts" -eq 0 ]]; then
             printf '| - | 0 | 0.00%% |\n'
