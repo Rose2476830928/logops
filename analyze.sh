@@ -71,19 +71,34 @@ parse_args() {
     OUT_ARG="${OUT_ARG:-$DEFAULT_OUT}"
     [[ "$TOP_N" =~ ^[0-9]+$ ]] || { printf '[ERROR] 参数: --top 必须是整数，得到 %s\n' "$TOP_N" >&2; exit 2; }
     [[ "$TOP_N" -gt 0 ]] || { printf '[ERROR] 参数: --top 必须大于 0\n' >&2; exit 2; }
-    [[ -r "$LOG_FILE" ]] || die "读取" "日志文件不存在或不可读: $LOG_FILE"
+    # 目录也能通过 -r，cat/od 到目录上会得到 "Is a directory"，先按普通文件判
+    [[ -f "$LOG_FILE" && -r "$LOG_FILE" ]] \
+        || die "读取" "日志文件不存在、不是普通文件或不可读: $LOG_FILE"
 }
 
+# 读取方式优先按"内容"判定，后缀只作兜底：
+#   1. 后缀大小写不敏感（Windows 侧另存/解压工具会把 .gz 变成 .GZ，原实现会当纯文本读，
+#      二进制行全部落进 unparsed_lines，六类指标全 0 但退出码仍是 0——假结果比报错更糟）
+#   2. 后缀不对但内容是 gzip（access.log.1 这类轮转名）也要按压缩读
+#   3. 后缀写着 .gz 而内容不是 gzip：明确报错退出 1，不猜
 setup_reader() {
-    case "$LOG_FILE" in
+    local magic=""
+    magic="$(head -c 2 "$LOG_FILE" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+    case "${LOG_FILE,,}" in
         *.gz)
+            [[ "$magic" == "1f8b" ]] \
+                || die "读取" "后缀是 .gz 但内容不是 gzip（$LOG_FILE），请确认日志来源或先解压"
             need gzip
             READER=(gzip -dc)
-            ;;
-        *)
-            READER=(cat)
+            return 0
             ;;
     esac
+    if [[ "$magic" == "1f8b" ]]; then
+        need gzip
+        READER=(gzip -dc)
+        return 0
+    fi
+    READER=(cat)
 }
 
 # 一次扫描算出：总行数、无法解析行数、独立 IP、2xx/3xx/4xx/5xx、峰值小时、覆盖时段首末
@@ -319,6 +334,7 @@ main() {
     need sed
     need cut
     need mktemp
+    need od
     setup_reader
     mkdir -p "$OUT_ARG"
     TMPD="$(mktemp -d)"
