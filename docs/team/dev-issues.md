@@ -107,3 +107,27 @@ $ ./tests/run-tests.sh m3
 ```
 
 **Next time**：体积、耗时、行数这类数字只写实测值，并带命令；估算值不进报告。
+
+---
+
+## DEV-005　2026-12-03　容器名不是 service 名
+
+**现象**：`docker compose ps` 显示容器名为 `logops-web-1`，而 `.env` 里 `WEB_SERVICE=web`；若 `check.sh` 用容器名去匹配，会找不到服务。
+
+**定位**：
+```bash
+docker compose ps
+docker compose ps --format '{{.Name}} {{.Service}}'
+```
+
+**根因**：Compose 默认容器名是 `<project>-<service>-<index>`，与 service 名不是同一个东西；接口只约定了 service 名 `web`。
+
+**修复**：巡检用 `docker compose ps --status running --services | grep -qx "$WEB_SERVICE"`，不要用容器名；文档里只写 service 名。
+
+**证据**：
+```text
+$ docker compose ps --format '{{.Name}} {{.Service}}'
+logops-web-1 web
+```
+
+**Next time**：接口里只认 service 名，容器名是运行时生成物，不能写进契约。

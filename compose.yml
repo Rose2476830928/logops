@@ -1,0 +1,17 @@
+# logops 编排：单服务 web；日志卷必须 rw；healthcheck 由镜像提供（不重复定义）
+services:
+  web:
+    build:
+      context: .
+    image: logops-web:${IMAGE_TAG}
+    ports:
+      - "${WEB_PORT}:${WEB_INNER_PORT}"
+    volumes:
+      - ./data/logs:/var/log/nginx
+      - ./out:/usr/share/nginx/html/report:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE}"
+        max-file: "${LOG_MAX_FILE}"
