@@ -46,7 +46,7 @@
 
 ```bash
 # 一律在 WSL 里做，不要在 /mnt/d 上跑容器（9p 挂载会让日志权限失效）
-rm -rf ~/logops-t && git clone -b rc1-integration /mnt/d/桌面/大三上/linux/logops ~/logops-t
+rm -rf ~/logops-t && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-t
 cd ~/logops-t && ./init.sh
 ./deploy.sh
 ./tests/run-tests.sh all; echo "exit=$?"
@@ -76,7 +76,7 @@ cp data/logs/access.log /tmp/access.bak 2>/dev/null || true
 |---|---|---|---|
 | 1 | 读契约 | 看 `PROJECT_SPEC.md` 对应章节 + 自己那份 `guides/<role>.md` | 能说出本条用例的期望值从哪来 |
 | 2 | 建分支 | `git switch -c test/<role>-1204 rc1-integration` | 分支基于 `rc1-integration` |
-| 3 | 跑基线 | `./tests/run-tests.sh all; echo "exit=$?"` | 82/0/0，rc=0；不是就停下来查环境 |
+| 3 | 跑基线 | `./tests/run-tests.sh all; echo "exit=$?"` | 86 通过 / 0 失败 / 1 跳过（共 87），rc=0；不是就停下来查环境 |
 | 4 | 按清单执行 | 逐条跑第 1.1 节自己的条目 | 每条都有「命令 + 输出 + 退出码」 |
 | 5 | 记录 | 边跑边填第 6 节模板第 3 节表格 | 不靠回忆补写 |
 | 6 | 必红验证 | 见下框 | 四条都看到失败 |
@@ -102,8 +102,15 @@ docker compose stop web && ./check.sh; echo $?            # 期望 1，alert.log
 课程现场演示固定六步、缺一步扣分，所以**你的测试顺序不是按模块，而是按演示顺序**。在干净副本上从 clone 开始走一遍，每步记下读数：
 
 ```bash
-rm -rf ~/logops-demo && git clone -b main /mnt/d/桌面/大三上/linux/logops ~/logops-demo
+# 副本分支：合并完成前用 test/baseline-1205（= rc1-integration + 五个修复），合并后用 main。
+# 不要用 main：2026-12-04 的 main（a1a00f6）缺 check.sh / deploy.sh / compose.yml / conf/crontab，
+# 克隆它会在第 4—6 步连续报 "No such file" 与 "no configuration file provided"（成员实测如此）。
+rm -rf ~/logops-demo && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-demo
 cd ~/logops-demo
+
+# 第 3 步之前必须让数据就位：全新 clone 的 data/logs 只有 .gitkeep
+awk 'BEGIN{srand(20261204);split("200 200 200 200 304 404 500",st," ");split("/ /healthz /report/ /static/app.js /api/list",u," ");for(i=0;i<100000;i++){printf "10.0.%d.%d - - [04/Dec/2026:%02d:%02d:%02d +0800] \"GET %s HTTP/1.1\" %s %d \"-\" \"UA\"\n",int(i/250)%200,i%250,int(i/12)%24,i%60,(i*7)%60,u[int(rand()*5)+1],st[int(rand()*7)+1],int(rand()*5000)}}' > data/logs/access.log
+wc -l < data/logs/access.log        # 100000
 ```
 
 | 步 | 动作（照课程 7.2 顺序） | 命令 | 期望读数 | 现场要讲的一句 |
