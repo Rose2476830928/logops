@@ -21,6 +21,14 @@ FAIL=0
 SKIP=0
 ONLY="${1:-all}"
 
+case "$ONLY" in
+    all|m1|m2|m3|m4|m5) ;;
+    *)
+        printf '用法: %s [all|m1|m2|m3|m4|m5]\n' "$0" >&2
+        exit 2
+        ;;
+esac
+
 ok()   { PASS=$((PASS + 1)); printf '  [PASS] %s\n' "$1"; }
 bad()  { FAIL=$((FAIL + 1)); printf '  [FAIL] %s\n         期望: %s\n         实际: %s\n' "$1" "$2" "$3"; }
 skip() { SKIP=$((SKIP + 1)); printf '  [SKIP] %s\n' "$1"; }
@@ -287,8 +295,8 @@ fi
 # ---------------------------------------------------------------- M4 compose.yml
 if want m4; then
     printf '\n=== M4 compose.yml ===\n'
-    [[ -f compose.yml ]]
-    assert_eq "compose.yml 存在" 0 "$?"
+    if [[ -f compose.yml ]]; then rc=0; else rc=1; fi
+    assert_eq "compose.yml 存在" 0 "$rc"
 
     docker compose config --quiet >/dev/null 2>&1
     assert_eq "compose config 退出码" 0 "$?"
@@ -320,9 +328,11 @@ if want m4; then
             skip "首页 HTTP 用例（缺少 curl）"
         fi
 
-        assert_eq "access.log 有内容" 0 "$([[ -s data/logs/access.log ]]; echo $?)"
+        if [[ -s data/logs/access.log ]]; then rc=0; else rc=1; fi
+        assert_eq "access.log 有内容" 0 "$rc"
         docker compose restart >/dev/null 2>&1
-        assert_eq "restart 后日志仍在" 0 "$([[ -s data/logs/access.log ]]; echo $?)"
+        if [[ -s data/logs/access.log ]]; then rc=0; else rc=1; fi
+        assert_eq "restart 后日志仍在" 0 "$rc"
         docker compose down >/dev/null 2>&1
     fi
 fi
@@ -330,16 +340,16 @@ fi
 # ------------------------------------------------------------ M5 check.sh + crontab
 if want m5; then
     printf '\n=== M5 check.sh ===\n'
-    [[ -f check.sh ]]
-    assert_eq "check.sh 存在" 0 "$?"
-    [[ -x check.sh ]]
-    assert_eq "check.sh 可执行" 0 "$?"
+    if [[ -f check.sh ]]; then rc=0; else rc=1; fi
+    assert_eq "check.sh 存在" 0 "$rc"
+    if [[ -x check.sh ]]; then rc=0; else rc=1; fi
+    assert_eq "check.sh 可执行" 0 "$rc"
 
     ./check.sh --help >/dev/null 2>&1; assert_eq "check.sh --help 退出码" 0 "$?"
     ./check.sh --bogus >/dev/null 2>&1; assert_eq "check.sh 未知参数退出码" 2 "$?"
 
-    [[ -f conf/crontab ]]
-    assert_eq "conf/crontab 存在" 0 "$?"
+    if [[ -f conf/crontab ]]; then rc=0; else rc=1; fi
+    assert_eq "conf/crontab 存在" 0 "$rc"
     # 只数可执行行：注释里的安装示例也含 @REPO@，数总数会把文档当实现
     assert_eq "crontab 两条任务都用 @REPO@ 占位" 2 "$(grep -cE '^[0-9*].*cd @REPO@ &&' conf/crontab 2>/dev/null)"
     assert_eq "crontab 日报行的 % 已转义" 1 "$(grep -c 'date +\\%F' conf/crontab 2>/dev/null)"
@@ -399,6 +409,10 @@ fi
 
 printf '\n----------------------------------------\n'
 printf '结果: %d 通过, %d 失败, %d 跳过\n' "$PASS" "$FAIL" "$SKIP"
+if [[ "$ONLY" != "all" && $((PASS + FAIL + SKIP)) -eq 0 ]]; then
+    printf '[FAIL] 节 %s 未执行任何用例（未实现或节名未接入）\n' "$ONLY" >&2
+    exit 1
+fi
 if [[ "$FAIL" -gt 0 ]]; then
     exit 1
 fi
