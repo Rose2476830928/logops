@@ -6,7 +6,32 @@
 
 ---
 
+## 0 先决条件：把已开的 8 条 PR 关掉，再谈这 6 个分支
+
+`main` 现在**还没有** `check.sh`/`deploy.sh`/`compose.yml`——它们只在 `rc1-integration` 上。12-03 已经开了 8 条 Draft PR 把模块代码送进 `main`，顺序如下（`#15`/`#21` 是 M2 线，其余是 M5+M4+文档线）：
+
+```text
+线 A：main ← #15 fix/m2-d01-d03 ← #21 test/m2-d01-d03
+线 B：main ← #14 docs/team-reset-1203 ← #17 feat/n1-compose ← #16 feat/m5-check-deploy
+              ← #18 test/m5-check-deploy ← #19 docs/n2-m5-dev ← #20 docs/n3-readme
+```
+
+**做法**：按 `#15 → #21`，`#14 → #17 → #16 → #18 → #19 → #20` 的顺序逐条变 Ready、审批、**Create a merge commit**、删源分支。删源分支后，以它为 base 的下一条 PR 会被 GitHub 自动改指 `main`；没自动改的用：
+
+```bash
+gh pr view <编号> --json baseRefName     # 看当前 base
+gh pr edit <编号> --base main            # 手动改指 main
+```
+
+这 8 条合完，`main` 才具备与 `rc1-integration` 相同的脚本基础（`./tests/run-tests.sh all` 应为 **82 通过**）。**在这一步完成之前不要合本文第 1 节的 6 个分支**，否则它们会以 `rc1-integration` 为 base，最终多出一条要单独维护的主线。
+
+> 若你决定不折腾这 8 条、直接一条 `[release]` PR 把 `rc1-integration` 合进 `main`：也可以，但下面的 `base` 仍写 `main`，只是第 5.9 节的汇总 PR 省略。两种做法不要混用。
+
+---
+
 ## 1 本次待合并的分支（先看清单，再动手）
+
+**base 一律 `main`**（不是 `rc1-integration`）；6 个分支都基于 `rc1-integration` 切出，与 `main` 的差异只有本行「改的文件」那一列。
 
 | # | 分支 | 负责人 | 改的文件 | 依赖 | 合并顺序 |
 |---|---|---|---|---|---|
@@ -69,17 +94,17 @@ git ls-remote --heads origin | grep -E 'gz-detect|log-baseline|disk-target|image
 ## 4 合并顺序与理由
 
 ```text
-rc1-integration (247f852)
-   ├─① fix/m2-gz-detect            analyze.sh + m2 断言（4 条）
+main（第 0 节 8 条 PR 合完后 = rc1-integration 的脚本基础，82 通过）
+   ├─① fix/m2-gz-detect            analyze.sh + m2 断言（4 条）→ m2 48
    ├─② fix/m5-deploy-log-baseline  deploy.sh
-   ├─③ fix/m5-check-disk-target    check.sh
+   ├─③ fix/m5-check-disk-target    check.sh + m5 阈值隔离
    ├─④ fix/m4-image-size           Dockerfile 注释
    ├─⑤ test/dev-002-empty-section  tests 门禁（与①同文件不同区）
    └─⑥ docs/test-manual-1204       仅文档，随时可合
         ↓
    合并后复跑 ./tests/run-tests.sh all → 期望 87 通过 / 0 失败（Windows 上 86 通过 + 1 跳过）
         ↓
-   rc1-integration → main 的汇总 PR（最后一个）
+   打 rc2 tag（新 main 上），G3 冻结
 ```
 
 理由三条：
@@ -99,12 +124,12 @@ rc1-integration (247f852)
 浏览器访问（把分支名换掉即可）：
 
 ```text
-https://github.com/Rose2476830928/logops/compare/rc1-integration...fix/m2-gz-detect
+https://github.com/Rose2476830928/logops/compare/main...fix/m2-gz-detect
 ```
 
 也可以在仓库首页点 **Pull requests → New pull request**，然后：
 
-- **base** 选 `rc1-integration`（不是 `main`）
+- **base** 选 `main`（第 0 节的 8 条 PR 合完之后）
 - **compare** 选 `fix/m2-gz-detect`
 
 **5.2 填标题与描述（四行就够）**
@@ -150,21 +175,20 @@ https://github.com/Rose2476830928/logops/compare/rc1-integration...fix/m2-gz-det
 
 顺序：①→②→③→④→⑤→⑥。每合完一个，回到 5.1 用下一个分支名。
 
-**5.9 最后：`rc1-integration` → `main` 的汇总 PR**
+**5.9 最后：`main` 上复跑并打标（不再需要 rc1 → main 汇总 PR，因为你改走单主线）**
 
-```text
-https://github.com/Rose2476830928/logops/compare/main...rc1-integration
+```bash
+wsl -e bash -lc 'rm -rf ~/logops-main && git clone -q -b main /mnt/d/桌面/大三上/linux/logops ~/logops-main && cd ~/logops-main && ./init.sh >/dev/null && ./tests/run-tests.sh all; echo rc=$?'
 ```
 
-- 标题：`[release] rc2：合入 12-04 修复与测试手册`
-- 描述里贴合并后 `./tests/run-tests.sh all` 的完整结果与退出码
-- 同样 1 名非作者批准 → **Create a merge commit** → 合并后**不要**删 `rc1-integration`（还要继续集成）
+期望 **87 通过 / 0 失败 / 0 跳过**、`rc=0`。这段输出要贴回第六条 PR，否则"每条 PR 有非作者批准"只是签字。
+
+若你走的是一条 `[release]` PR 把 `rc1-integration` 合进 `main` 的路线，就在那条 PR 里贴同一段输出，并把 `git switch main && git pull` 之后的 `rc2` 打在新 `main` 上。
 
 **5.10 本地同步**
 
 ```bash
 git switch main && git pull --ff-only
-git switch rc1-integration && git pull --ff-only
 git branch -d fix/m2-gz-detect fix/m5-deploy-log-baseline fix/m5-check-disk-target \
               fix/m4-image-size test/dev-002-empty-section docs/test-manual-1204
 git fetch --prune
@@ -191,7 +215,7 @@ git push origin rc2
 本地预演（推荐，不污染远程）：
 
 ```bash
-git switch -c integ/verify-1204 rc1-integration
+git switch -c integ/verify-1204 main
 for b in fix/m2-gz-detect fix/m5-deploy-log-baseline fix/m5-check-disk-target \
          fix/m4-image-size test/dev-002-empty-section; do
   git merge --no-ff "$b" -m "merge: $b" || { echo "冲突: $b"; break; }
@@ -210,7 +234,7 @@ done
 | 1 | 全量回归 | `./tests/run-tests.sh all > /tmp/a 2>&1; echo $?` | rc=0，87 通过 / 0 失败（Windows：86 通过 + 1 跳过） |
 | 2 | 分节计数 | `grep -E '^===|结果' /tmp/a` | m1 7 / m2 48 / m3 8 / m4 11 / m5 13 |
 | 3 | 门禁能红 | `./tests/run-tests.sh m9; echo $?` | 2 |
-| 4 | 干净 clone 复跑 | 新目录 clone `rc1-integration` 后跑第 2 节 5 条命令 | 与上表一致 |
+| 4 | 干净 clone 复跑 | 新目录 clone `main` 后跑第 2 节 5 条命令 | 与上表一致 |
 | 5 | 六份测试报告齐全 | `ls docs/team/reports/2026-12-04-test-*.md \| wc -l` | 6 |
 | 6 | 交付物 | `ls -l out/report.md out/summary.csv` | 存在且为本次生成时间 |
 
@@ -221,9 +245,9 @@ done
 ## 8 回滚（只前进，不改写历史）
 
 ```bash
-git switch rc1-integration
+git switch main
 git revert -m 1 <merge-commit-hash>    # -m 1 表示保留主线的父提交
-git push origin rc1-integration
+git push origin main
 ```
 
 禁止：`git push --force`、`git reset --hard` 后强推、`docker compose down -v`（删卷即删日志证据）。
@@ -234,7 +258,7 @@ git push origin rc1-integration
 
 ```bash
 # 1 合并后同步主线（不要在自己的旧分支上继续改）
-git switch rc1-integration && git pull --ff-only
+git switch main && git pull --ff-only
 
 # 2 确认自己的提交还在（被 revert 会消失）
 git log --oneline --author="<你的邮箱>" -3
