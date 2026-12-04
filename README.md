@@ -49,6 +49,29 @@ crontab -l
 bash -n ./*.sh && shellcheck -x ./*.sh
 ```
 
+## 样例日志（不入库，现场生成）
+
+`data/logs/` 里的真实日志不入库。需要 10 万行样例做性能与正确性核对时，用下面这段生成
+（种子固定，结果可复现；实测 100000 行、`无法解析行 0`、`analyze.sh` 1.1—1.5s）：
+
+```bash
+awk 'BEGIN{
+  srand(20261204);
+  split("200 200 200 200 304 404 500", st, " ");
+  split("/ /healthz /report/ /static/app.js /api/list", u, " ");
+  for (i=0;i<100000;i++){
+    printf "10.0.%d.%d - - [04/Dec/2026:%02d:%02d:%02d +0800] \"GET %s HTTP/1.1\" %s %d \"-\" \"UA\"\n",
+      int(i/250)%200, i%250, int(i/12)%24, i%60, (i*7)%60,
+      u[int(rand()*5)+1], st[int(rand()*7)+1], int(rand()*5000);
+  }
+}' > data/logs/access-sample.log
+
+wc -l < data/logs/access-sample.log          # 100000
+./analyze.sh --log data/logs/access-sample.log --out out
+```
+
+> 生成的日志是**合成数据**，报告里不得写成"真实站点日志"。
+
 ## 目录
 
 ```text
@@ -69,3 +92,17 @@ out/                   # 分析产物：report.md / summary.csv（不入库）
   若属主不是 101 且没有 other 写位，`deploy.sh` 前置校验会拦下并给出修复命令。
 - Windows 的 Git Bash 没有 `free`/`ss`：`check.sh` 的内存项会明确跳过（打印 `[WARN]`），
   不会假装正常；完整四项请在 Linux（或 WSL）上跑。
+
+## 分工
+
+> 姓名与学号由组长按课程要求补齐后再提交（课程 5.2 要求附表：姓名 / 学号 / 角色 / 负责模块）。
+
+| 姓名 | 学号 | 角色 | 负责模块 |
+|---|---|---|---|
+|  |  | 组长 / 架构 | 整体拆分、评审与合并、集成回归 |
+|  |  | 脚本开发 A | `init.sh`、`deploy.sh`（参数解析与错误处理） |
+|  |  | 脚本开发 B | `analyze.sh`（指标算法与报表格式） |
+|  |  | 容器与镜像 | `Dockerfile`、`compose.yml`、卷与网络、健康检查 |
+|  |  | 数据与巡检 | 样例日志、`check.sh`、`conf/crontab`、告警规则 |
+|  |  | 测试与文档 | `tests/run-tests.sh`、本 README、报告与演示材料 |
+
