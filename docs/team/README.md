@@ -259,3 +259,6 @@ grep -c '' docs/team/reports/<你的文件>.md    # 行数，超 150 就该压�
 | 模块精读笔记 | `docs/module-notes/`（v2.1 §4.4 已定路径） | 见 §3.1 |
 | 风险台账 | `docs/risks.md` | 报告里"阻塞"要引用 R 编号 |
 | 验收矩阵（14 项） | `docs/report.md` 附录或 `docs/team/reports/` 内 | 由 `test-docs` 维护，组长定稿进报告 |
+| 节点报告的撰写要求与 PR 流程 | `docs/team/2026-11-30-report-brief.md` | 角色任务正文仍在 `guides/`，此处只写报告形式与增量要求 |
+| 提交命名与格式（分支/文件/PR/报告/代码） | `docs/team/submission-spec.md` | 与 v2.1 冲突时，仅命名/格式条款以本文件为准 |
+| 开发问题台账（答辩素材） | `docs/team/dev-issues.md` | 只记真实发生的问题，每条带命令与读数 |
