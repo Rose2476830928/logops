@@ -26,6 +26,7 @@ LOG_WAIT=15            # 秒；curl 之后等 access.log 落盘
 STEP_START=0
 
 log()  { printf '[%s] %s\n' "$(date +%T)" "$*"; }
+warn() { printf '[WARN] %s\n' "$*" >&2; }
 die()  { printf '[ERROR] %s: %s\n' "$1" "${2:-}" >&2; exit 1; }
 
 usage() {
@@ -86,7 +87,14 @@ check_log_perm() {
         [[ -n "$mode" && -n "$uid" ]] || continue
         [[ "$uid" == "$WEB_UID" ]] && continue          # 属主是容器用户，owner 位生效
         if (( (8#$mode & 8#002) == 0 )); then
-            die "前置" "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，容器内 nginx(${WEB_UID}) 无法写入。修复：chmod 666 ${f#"$REPO_ROOT"/} 后重跑"
+            # 不再直接 die：日志文件是 init/生成脚本的产物，属主是宿主用户很常见。
+            # 拦下来只会让"init → 生成日志 → deploy"这条正常动线断在第一步（DEV-011），
+            # 所以这里就地归一化并留痕，仍打印真实改了什么。
+            if chmod 666 "$f" 2>/dev/null; then
+                warn "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，nginx(${WEB_UID}) 无法写入 → 已改为 666"
+            else
+                die "前置" "日志文件 ${f#"$REPO_ROOT"/} 属主 ${uid}、权限 ${mode}，nginx(${WEB_UID}) 无法写入，且 chmod 失败（检查是否只读挂载）。修复：chmod 666 ${f#"$REPO_ROOT"/} 后重跑"
+            fi
         fi
     done
 }

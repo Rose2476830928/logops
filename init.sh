@@ -83,6 +83,21 @@ make_dirs() {
     else
         warn "无法修改 $LOG_DIR 权限，容器可能无法写日志"
     fi
+    # 目录 777 只管"能否新建文件"。已存在的 access.log 若是 644 且属主不是 101，
+    # nginx 打开时仍会 Permission denied，容器表现为 restarting（DEV-011）。
+    # 这里把已存在的日志文件也归一化，重复执行无害。
+    local lf fixed=""
+    for lf in "$LOG_DIR"/*.log; do
+        [[ -e "$lf" ]] || continue
+        # 不是自己的文件（例如容器内 nginx 以 101 建的）改不了，也不该报错：
+        # 那种文件 owner 位已够写，跳过即可
+        [[ "$(stat -c '%u' "$lf" 2>/dev/null || echo -)" == "$(id -u)" ]] || continue
+        chmod 666 "$lf" 2>/dev/null && fixed="$fixed ${lf##*/}"
+    done
+    # 不能写成 [[ -n "$fixed" ]] && log ...：set -e 下条件为假会让函数返回 1，脚本直接退出
+    if [[ -n "$fixed" ]]; then
+        log "日志文件权限: 666（供容器内 nginx 写入）:$fixed"
+    fi
 }
 
 check_env_keys() {
