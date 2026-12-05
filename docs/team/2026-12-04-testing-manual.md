@@ -73,7 +73,7 @@ ls init.sh analyze.sh check.sh deploy.sh compose.yml
 
 ```bash
 git -C ~/logops-t rev-parse --abbrev-ref HEAD    # 必须是 test/baseline-1205
-ls ~/logops-t | wc -l                            # 正常 15 个左右；只有 2—3 个 = 工作区没检出
+ls ~/logops-t | wc -l                            # 正常 13（含 data/out/docs/tests/conf 五个目录）；只有 .git 一个 = 工作区没检出
 ```
 
 若 `/mnt/d/.../logops` 这台机器上没有这个分支（`git -C /mnt/d/桌面/大三上/linux/logops branch --list 'test/*'` 为空），
