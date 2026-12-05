@@ -92,8 +92,9 @@ out/                   # 分析产物：report.md / summary.csv（不入库）
 
 - 容器内端口固定 8080，非 root（`nginx`）运行；宿主端口由 `.env` 的 `WEB_PORT` 决定。
 - `summary.csv` 固定 1 表头 + 11 行 `metric,value`，键名不得改。
-- `data/logs` 需对容器内 UID 101 可写；`init.sh` 会 `chmod 777`。已存在的 `access.log`/`error.log`
-  若属主不是 101 且没有 other 写位，`deploy.sh` 前置校验会拦下并给出修复命令。
+- `data/logs` 需对容器内 UID 101 可写；`init.sh` 会 `chmod 777` 目录，并把该目录下属于自己的
+  `*.log` 一并设为 `666`。若日志是在 `init.sh` 之后才生成（例如样例生成命令），`deploy.sh`
+  会在前置校验里就地改成 `666` 并打印 `[WARN]`，不会让部署断在第一步（DEV-011）。
 - Windows 的 Git Bash 没有 `free`/`ss`：`check.sh` 的内存项会明确跳过（打印 `[WARN]`），
   不会假装正常；完整四项请在 Linux（或 WSL）上跑。
 
