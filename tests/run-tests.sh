@@ -385,8 +385,10 @@ if want m5; then
             "$([[ "${A_AL:-0}" -gt "${B_AL:-0}" ]] && echo yes || echo no)"
         # 只看本轮新增的行：alert.log 是追加文件，tail -n 5 会混进上一次运行的告警
         NEW_AL="$(tail -n +"$(( ${B_AL:-0} + 1 ))" "$AL" 2>/dev/null || true)"
+        # 实测值可能是 exited / restarting / created，取决于检查时刻容器的状态：
+        # 只认 exited 会让"日志权限不对导致 restarting"的机器上出现假失败（2026-12-05 实测）
         assert_eq "alert.log 记录容器告警（类型+实测+阈值）" 1 \
-            "$(printf '%s\n' "$NEW_AL" | grep -c '\[容器\] 实测 exited 阈值 running')"
+            "$(printf '%s\n' "$NEW_AL" | grep -cE '\[容器\] 实测 (exited|restarting|created|paused) 阈值 running')"
 
         docker compose start web >/dev/null 2>&1
         for _ in $(seq 1 40); do
@@ -399,8 +401,11 @@ if want m5; then
         # cron 环境的 PATH 只有 /usr/bin:/bin；最小环境里 docker 不可见时无法判定，
         # 这种情况必须 skip 而不是判过（Windows Git Bash 即此情况）
         if env -i /bin/bash -c 'command -v docker' >/dev/null 2>&1; then
+            # 只比"一致"，不比"是否为 0"：本机磁盘占用高时前台本身就会告警 rc=1，
+            # 拿 0 当期望值会把机器状态判成代码缺陷（2026-12-05 实测）
+            ./check.sh >/dev/null 2>&1; FG_RC=$?
             env -i /bin/bash -c "cd '$PWD' && ./check.sh" >/dev/null 2>&1
-            assert_eq "env -i 巡检退出码与前台一致" 0 "$?"
+            assert_eq "env -i 巡检退出码与前台一致" "$FG_RC" "$?"
         else
             skip "env -i 用例（最小 PATH 下 docker 不可见，无法判定）"
         fi
