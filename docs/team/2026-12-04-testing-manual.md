@@ -44,13 +44,43 @@
 
 ## 2 环境与准备
 
+**逐行执行，一行一条命令，不要把两行粘成一行。** 第一步 `cd ~` 不能省：如果当前目录就在
+`~/logops-t` 里，`rm -rf` 会把它连自己一起删掉，之后 shell 的 `getcwd()` 失效，
+`git clone` 会出现“`Clone succeeded, but checkout failed`”，目录里只剩 `.git`。
+
 ```bash
-# 一律在 WSL 里做，不要在 /mnt/d 上跑容器（9p 挂载会让日志权限失效）
-rm -rf ~/logops-t && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-t
-cd ~/logops-t && ./init.sh
+# 1 先离开要删的目录（这一行必须有）
+cd ~
+
+# 2 删旧副本（在 ~ 下执行才安全）
+rm -rf ~/logops-t
+
+# 3 克隆测试基线（合并完成前用 test/baseline-1205，合并后用 main）
+git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-t
+
+# 4 进目录并自检：必须看到 4 个脚本，只有 .git 说明第 3 步没成功
+cd ~/logops-t
+ls init.sh analyze.sh check.sh deploy.sh compose.yml
+
+# 5 初始化 + 部署 + 全量 + 巡检
+./init.sh
 ./deploy.sh
 ./tests/run-tests.sh all; echo "exit=$?"
 ./check.sh; echo "exit=$?"
+```
+
+**克隆自检（克隆后立刻做，别等跑到一半）**：
+
+```bash
+git -C ~/logops-t rev-parse --abbrev-ref HEAD    # 必须是 test/baseline-1205
+ls ~/logops-t | wc -l                            # 正常 15 个左右；只有 2—3 个 = 工作区没检出
+```
+
+若 `/mnt/d/.../logops` 这台机器上没有这个分支（`git -C /mnt/d/桌面/大三上/linux/logops branch --list 'test/*'` 为空），
+说明那份副本是旧同步，改用 bundle：
+
+```bash
+git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops-baseline.bundle ~/logops-t
 ```
 
 | 前提 | 检查命令 | 不满足的表现 |
@@ -59,6 +89,7 @@ cd ~/logops-t && ./init.sh
 | 日志目录可写 | `ls -ld data/logs` 为 `drwxrwxrwx` | 容器 `restarting`，`error.log` Permission denied |
 | 在 Linux 侧跑 | `uname -s` 输出 `Linux` | `check.sh` 内存项跳过、`ss` 不存在 |
 | Docker 可用 | `docker info --format '{{.ServerVersion}}'` | 只有 Client 段 = 引擎没起，不是没装 |
+| 有日志可分析 | `ls -l data/logs/access.log` | 文件不存在 → `analyze.sh` 报 `[ERROR] 读取` 并退出 1（不是脚本坏了） |
 
 **每条用例前的重置**（避免上一轮产物污染下一轮）：
 
@@ -105,11 +136,23 @@ docker compose stop web && ./check.sh; echo $?            # 期望 1，alert.log
 # 副本分支：合并完成前用 test/baseline-1205（= rc1-integration + 五个修复），合并后用 main。
 # 不要用 main：2026-12-04 的 main（a1a00f6）缺 check.sh / deploy.sh / compose.yml / conf/crontab，
 # 克隆它会在第 4—6 步连续报 "No such file" 与 "no configuration file provided"（成员实测如此）。
-rm -rf ~/logops-demo && git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-demo
+# 第一行 cd ~ 不能省：站在 ~/logops-demo 里删它自己，会导致 clone 的 checkout 阶段失败，
+# 目录里只剩 .git（2026-12-05 成员实测：sh: 0: getcwd() failed + Clone succeeded, but checkout failed）。
+cd ~
+rm -rf ~/logops-demo
+git clone -b test/baseline-1205 /mnt/d/桌面/大三上/linux/logops ~/logops-demo
 cd ~/logops-demo
+ls init.sh analyze.sh check.sh deploy.sh compose.yml      # 五个都在才算克隆成功
 
 # 第 3 步之前必须让数据就位：全新 clone 的 data/logs 只有 .gitkeep
-awk 'BEGIN{srand(20261204);split("200 200 200 200 304 404 500",st," ");split("/ /healthz /report/ /static/app.js /api/list",u," ");for(i=0;i<100000;i++){printf "10.0.%d.%d - - [04/Dec/2026:%02d:%02d:%02d +0800] \"GET %s HTTP/1.1\" %s %d \"-\" \"UA\"\n",int(i/250)%200,i%250,int(i/12)%24,i%60,(i*7)%60,u[int(rand()*5)+1],st[int(rand()*7)+1],int(rand()*5000)}}' > data/logs/access.log
+awk 'BEGIN{
+  srand(20261204);
+  split("200 200 200 200 304 404 500", st, " ");
+  split("/ /healthz /report/ /static/app.js /api/list", u, " ");
+  for (i = 0; i < 100000; i++) {
+    printf "10.0.%d.%d - - [04/Dec/2026:%02d:%02d:%02d +0800] \"GET %s HTTP/1.1\" %s %d \"-\" \"UA\"\n", int(i/250)%200, i%250, int(i/12)%24, i%60, (i*7)%60, u[int(rand()*5)+1], st[int(rand()*7)+1], int(rand()*5000)
+  }
+}' > data/logs/access.log
 wc -l < data/logs/access.log        # 100000
 ```
 
