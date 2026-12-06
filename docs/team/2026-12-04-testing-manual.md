@@ -586,6 +586,13 @@ docker compose logs --tail 20 web
 | zww（test-docs） | **B.5** | `all` |
 | Rose（lead） | **B.6** | `all` + 六步 |
 
+**想把属于你的那份单独摘出来**（发给本人或贴到自己的笔记里）：
+
+```bash
+# 以 lsy（B.2）为例，换成你的编号即可：B.1 yy / B.3 zy / B.4 rxa / B.5 zww / B.6 Rose
+sed -n '/^### B\.2 /,/^### B\.3 /p' docs/team/2026-12-04-testing-manual.md > ~/我的测试指南.md
+```
+
 **每份指南的"开工前"都一样的四步**，下文各节只写一次、其余节引用编号 P1—P4：
 
 ```bash
