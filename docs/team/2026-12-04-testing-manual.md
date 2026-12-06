@@ -140,6 +140,8 @@ ls | wc -l                                      # 13
 ls init.sh analyze.sh check.sh deploy.sh compose.yml   # 五个文件名都要出现
 ```
 
+**克隆方式三选一**（效果一样，按你的网络选）：HTTPS 匿名（默认，公开仓库无需密钥）→ SSH（已配公钥时更稳）→ 离线 bundle（完全不能出公网）。
+
 **为什么用 `test/baseline-1205` 而不是 `main`**：截至 2026-12-06，`main`（`a624920`）仍缺 `check.sh`、`deploy.sh`、`compose.yml`、`conf/crontab`。克隆 `main` 会在第 3—5 步连续报 `No such file` 与 `no configuration file provided`（12-05 已有成员这样踩过）。合并完成后 lead 会统一通知改回 `main`。
 
 **`cd ~` 那一行不是多余的**：如果你正站在 `~/logops` 里删它自己，shell 的当前目录会失效，`git clone` 会报 `sh: 0: getcwd() failed` 与 `Clone succeeded, but checkout failed`，目录里只剩 `.git`（2026-12-05 实测，成员踩过）。
@@ -153,6 +155,7 @@ ls init.sh analyze.sh check.sh deploy.sh compose.yml   # 五个文件名都要�
 | 已克隆过、想省流量 | 可以 `git fetch origin && git reset --hard origin/test/baseline-1205`，但**必须先确认 `git status` 干净** | 不要在脏工作区 `reset --hard`，本地改动会直接消失 |
 | 服务器不能出公网 | 用 lead 给的 `logops-baseline.bundle` 离线克隆 + `nginx-1.27-alpine.tgz` 离线导入（§1.2 第 2 种解法） | 不要跳过镜像直接 build，一定失败 |
 | 目录名不想叫 `logops` | `~/logops-<role>` 也行，后续命令替换目录名即可 | 不要放到 `/mnt`、NAS、OSS 挂载点下 |
+| HTTPS 克隆被代理阻断（`CONNECT tunnel failed` / `server closed abruptly`） | 先重试一次；不行改用 SSH：`git clone -b test/baseline-1205 git@github.com:Rose2476830928/logops.git ~/logops`（需先在 GitHub 配公钥）；再不行用 lead 的 bundle | 不要在克隆失败的工作区里接着跑命令，`./init.sh` 会报找不到文件 |
 
 ### 1.4 目录与权限前提
 
@@ -589,7 +592,9 @@ docker compose logs --tail 20 web
 # P1 取代码（按 §1.3 的完整流程；这里只写最小版）
 cd ~ && rm -rf ~/logops
 git clone -b test/baseline-1205 https://github.com/Rose2476830928/logops.git ~/logops
-cd ~/logops
+#    HTTPS 报 CONNECT tunnel / server closed 就换 SSH：
+#    git clone -b test/baseline-1205 git@github.com:Rose2476830928/logops.git ~/logops
+cd ~/logops && ls | wc -l          # 13 才算检出成功
 
 # P2 初始化（生成 .env 与目录）
 ./init.sh; echo "init rc=$?"
