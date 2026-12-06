@@ -1,9 +1,10 @@
-# 团队部署与测试指南（2026-12-05 修订版）
+# 团队部署与测试指南（2026-12-06 修订版）
 
 > **读者**：全体组员。每人只读自己那一节，但第 1、2 章要都看一遍——部署跑不起来，后面测试全无意义。
 > **用途**：在各自的机器（Linux 或 WSL）上把 `logops` 部署起来、按统一口径测试、按统一格式写报告。
 > **效力**：测试步骤与记录格式以本文为准；字段口径与退出码以 `docs/PROJECT_SPEC.md` 为准；命名与提交规则按 `docs/team/submission-spec.md`。
-> **基线**：`test/baseline-1205` = `a55e45d`，全量 **87 项**（Linux 上 87 通过；Windows 上 86 通过 + 1 跳过）。
+> **基线**：`test/baseline-1205` = `a55e45d`，全量 **87 项** = m1 7 + m2 48 + m3 8 + m4 11 + m5 13。
+> 2026-12-06 复测：WSL（Linux 6.6 / Docker 29.1.3 / Compose 2.40.3）**87 通过 0 失败 0 跳过**；Windows Git Bash 86 通过 + 1 跳过（`env -i` 用例在最小 PATH 下 docker 不可见）。
 > **本版取代** 2026-12-04 版测试手册，章节号已重排：报告结构在 §5、问题清单在 §6。
 
 ---
@@ -14,10 +15,12 @@
 
 | 项 | 要求 | 检查命令 | 不满足的后果 |
 |---|---|---|---|
+| CPU / 内存 | 2 核 / 2 GB（最低 1 核 1 GB） | `nproc`；`free -m \| awk 'NR==2{print $2" MB"}'` | 1 GB 以下构建镜像时可能被 OOM kill |
+| 磁盘空闲 | ≥10 GB 且仓库所在分区**已用 <80%** | `df -P . \| awk 'NR==2{print "已用 "$5"，可用 "$4}'` | 已用超 80% 会让磁盘巡检一上来就告警，正常路径测不了 |
 | 操作系统 | Linux 或 WSL2（Ubuntu 20.04+） | `uname -s` 应为 `Linux` | Windows 原生 Git Bash 缺 `free`/`ss`，巡检有两项测不了 |
 | 不要在 `/mnt/d` 上跑容器 | 仓库放在 ext4 家目录 | `pwd` 不以 `/mnt/` 开头 | 9p 挂载下容器写日志会 `Permission denied` |
 | 空闲端口 | 8080 无监听 | `ss -ltn \| grep :8080` 无输出 | 容器起不来，`deploy.sh` 卡满 90s 才报错 |
-| 磁盘 | 仓库所在分区剩余 >20% | `df -P . \| awk 'NR==2{print $5}'` | 磁盘巡检一上来就告警，正常路径测不了 |
+| 账号权限 | 普通用户 + 在 `docker` 组 | `docker info >/dev/null && echo ok` | `permission denied` = 不在组，`sudo usermod -aG docker $USER` 后**重新登录** |
 
 ### 1.2 依赖清单
 
@@ -32,6 +35,27 @@
 | curl | 任意 | `curl --version \| head -1` | `deploy.sh` 第 5 步触发访问用 |
 
 缺依赖时 `init.sh` 会 `exit 1` 并打印缺哪个，这是设计行为（课程 4.4 第 5 条：不许静默成功）。
+
+**安装（Ubuntu/Debian，新机器照抄）**：
+
+```bash
+# Docker Engine + compose v2 插件（官方脚本；企业内网请改用发行版自带的 docker.io + docker-compose-v2）
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"        # 必须重新登录（或 newgrp docker）才生效
+# 其余依赖（od/stat/df 属 coreutils，ss 属 iproute2，free 属 procps）
+sudo apt-get update && sudo apt-get install -y curl gzip mawk procps iproute2 shellcheck
+# 安装后逐条确认
+docker version --format '{{.Server.Version}}'; docker compose version --short; awk -W version 2>&1 | head -1
+```
+
+**离线机器**（拉不到 `nginx:1.27-alpine`）：在能联网的机器上导出，再拷过去导入。
+
+```bash
+docker pull nginx:1.27-alpine
+docker save nginx:1.27-alpine | gzip > nginx-alpine.tgz     # 约 12MB
+# 目标机
+gunzip -c nginx-alpine.tgz | docker load
+```
 
 ### 1.3 获取代码
 
