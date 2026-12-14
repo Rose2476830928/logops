@@ -30,6 +30,9 @@ cd ~/logops && git log --oneline -3
 ```bash
 cd ~/logops
 
+# 先确认当前目录还在（在仓库里执行过 rm -rf 的话，这一步会报错，见 0.5 末行）
+pwd
+
 # 把远端新分支取下来
 for i in 1 2 3; do
   git -c http.version=HTTP/1.1 fetch origin feat/ops-hooks:refs/heads/feat/ops-hooks && break
@@ -114,6 +117,7 @@ docker compose version --short                # 2.40.x
 | `permission denied ... docker.sock` | 不在 docker 组 | `sudo usermod -aG docker $USER` 后重新登录 |
 | `GnuTLS recv error (-110)` | 链路抖动 | 重试；`-c http.version=HTTP/1.1` |
 | `fatal: couldn't find remote ref feat/ops-hooks` | 分支没推到远端（旧机器缓存） | `git fetch origin` 再试；或确认远端有该分支 |
+| `fatal: Unable to read current working directory` | **当前目录已被删掉**（例如在仓库里执行过 `rm -rf ~/logops`），bash 还记着旧路径 | 先 `cd ~`，再 `ls -d ~/logops*` 看还剩什么；没有就重新 clone |
 
 ---
 
@@ -455,6 +459,7 @@ curl -s -o /dev/null -w 'dashboard=%{http_code}\n' "http://localhost:8080/report
 | `Command 'docker' not found` | 机器没装；`sudo apt install -y docker.io docker-compose-v2` |
 | `未知参数 --prepare` | 代码是旧的；换 `feat/ops-hooks`（0.1-B） |
 | `couldn't find remote ref feat/ops-hooks` | 本地缓存旧；`git fetch origin` 后重试 |
+| `Unable to read current working directory` | 当前目录被删（在仓库里跑过 `rm -rf ~/logops`）；`cd ~` 后重来 |
 | `docker compose 不可用` | 插件不在默认路径；`--prepare` 补软链，或手动 `ln -sf` |
 | `GnuTLS recv error (-110)` | 链路抖动，重试 + `-c http.version=HTTP/1.1` |
 | 合成日志数字与手册不同 | `rand()` 依 awk 实现；只看「脚本=手工」 |
