@@ -1,0 +1,72 @@
+<svg viewBox="0 0 680 516" width="1280" height="971" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>logops 日志输入、分析、展示与巡检的数据流转</title>
+<desc>三类日志进入 analyze.sh，产出 report.md 与 summary.csv，再由 nginx 以只读方式提供访问；check.sh 与 init.sh 旁路写 alert.log 与 init-report.txt。</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="680" height="516" fill="#ffffff"/>
+
+<text x="40" y="36" font-size="12" fill="#5F5E5A" font-family="system-ui, sans-serif">data/logs/　宿主机目录，bind 到容器 /var/log/nginx</text>
+
+<rect x="40" y="48" width="190" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="135" y="72" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">access.log</text>
+<text x="135" y="90" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">nginx 追加写</text>
+
+<rect x="245" y="48" width="190" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="340" y="72" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">access-sample.log</text>
+<text x="340" y="90" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">手工拷入 10 万行</text>
+
+<rect x="450" y="48" width="190" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="545" y="72" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">sim-sample.log</text>
+<text x="545" y="90" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">awk 合成，仅自测</text>
+
+<path d="M135 104 L268 148" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M340 104 L320 148" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M545 104 L372 148" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<rect x="200" y="150" width="250" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="325" y="174" font-size="14" font-weight="500" fill="#26215C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">analyze.sh</text>
+<text x="325" y="192" font-size="12" fill="#534AB7" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">两遍扫描：指标 + 明细</text>
+
+<rect x="480" y="150" width="160" height="56" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text x="560" y="174" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">cron 模板</text>
+<text x="560" y="192" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">*/5 巡检 · 01:05 日报</text>
+
+<path d="M480 178 L454 178" fill="none" stroke="#BA7517" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+
+<text x="200" y="242" font-size="12" fill="#5F5E5A" font-family="system-ui, sans-serif">out/　bind 到容器 /usr/share/nginx/html/report（只读）</text>
+
+<rect x="200" y="252" width="120" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="260" y="276" font-size="14" font-weight="500" fill="#26215C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">report.md</text>
+<text x="260" y="294" font-size="12" fill="#534AB7" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">头部表 + 5 节</text>
+
+<rect x="334" y="252" width="130" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="399" y="276" font-size="14" font-weight="500" fill="#26215C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">summary.csv</text>
+<text x="399" y="294" font-size="12" fill="#534AB7" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">11 个指标</text>
+
+<path d="M300 206 L265 250" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M350 206 L385 250" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<rect x="200" y="354" width="264" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="332" y="376" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">nginx：location /report/</text>
+<text x="332" y="394" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">浏览器 localhost:PORT/report/</text>
+
+<path d="M260 308 L300 352" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M399 308 L366 352" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<rect x="40" y="440" width="150" height="56" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text x="115" y="464" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">check.sh</text>
+<text x="115" y="482" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">磁盘/内存/容器/端口</text>
+
+<rect x="230" y="440" width="150" height="56" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text x="305" y="464" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">alert.log</text>
+<text x="305" y="482" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">一行一条告警</text>
+
+<rect x="430" y="440" width="190" height="56" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text x="525" y="464" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">init-report.txt</text>
+<text x="525" y="482" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif">init.sh 写的环境快照</text>
+
+<path d="M190 468 L226 468" fill="none" stroke="#BA7517" stroke-width="1.5" marker-end="url(#arrow)"/>
+</svg>
