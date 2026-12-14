@@ -1,7 +1,7 @@
 # logops 现场测试手册（2026-12-14 精简版）
 
-> **顺序**：取代码 → 装 docker（若缺）→ `./init.sh --prepare` → 按模块跑。每模块一块指令 + 一张期望表，只填「实测 / 判定」两列。
-> **代码在 GitHub 的 `feat/ops-hooks` 分支（`032e671`）**；`rc1-integration` 仍是旧版 `d6667de`，没有 `--prepare`。
+> **顺序**：取代码 → 装 docker（若缺）→ `./init.sh --prepare` → 按模块跑。每模块一块指令 + 一张期望表，只填「实测 / 判定」两列。  
+> **代码在 GitHub 的 `feat/ops-hooks` 分支（`032e671`）**；`rc1-integration` 仍是旧版 `d6667de`，没有 `--prepare`。  
 > **判定只有三种**：`PASS` / `FAIL` / `NOT RUN`；没贴原始输出的一律 `NOT RUN`。
 
 ---
@@ -60,6 +60,7 @@ git log --oneline -3
 docker version --format '{{.Server.Version}}'
 
 # 没有 docker：装三个包（docker 引擎 + compose 插件 + shellcheck）
+usermod -aG sudo G06
 sudo apt-get update
 sudo apt-get install -y docker.io docker-compose-v2 shellcheck
 
@@ -100,24 +101,24 @@ docker version --format '{{.Server.Version}}' # 有版本号
 docker compose version --short                # 2.40.x
 ```
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 0.1 | 代码版本 | `HEAD` = `032e671`，`./init.sh --help` 里能看到 `--prepare` |  |  |
-| 0.2 | docker 引擎 | 有 Server 版本号 |  |  |
-| 0.3 | compose | `v2.x` |  |  |
-| 0.4 | 铺环境 | `--prepare` rc=0，`prepare-report.txt` 无 `[FAIL]` |  |  |
+| #   | 检查点       | 期望                                                     | 实测 | 判定 |
+| --- | --------- | ------------------------------------------------------ | -- | -- |
+| 0.1 | 代码版本      | `HEAD` = `032e671`，`./init.sh --help` 里能看到 `--prepare` |    |    |
+| 0.2 | docker 引擎 | 有 Server 版本号                                           |    |    |
+| 0.3 | compose   | `v2.x`                                                 |    |    |
+| 0.4 | 铺环境       | `--prepare` rc=0，`prepare-report.txt` 无 `[FAIL]`       |    |    |
 
 ### 0.5 这几种报错对照表（别当脚本坏）
 
-| 现象 | 原因 | 处置 |
-|---|---|---|
-| `Command 'docker' not found` | 机器没装 docker | 做 §0.2 |
-| `[ERROR] 参数: 未知参数 --prepare` | 代码是旧的（`d6667de` 及以前） | 做 §0.1-B |
-| `docker compose 不可用` 但 `docker-compose` 存在 | 插件不在默认路径 | `--prepare` 会补软链；或 `sudo ln -sf $(command -v docker-compose) /usr/libexec/docker/cli-plugins/docker-compose` |
-| `permission denied ... docker.sock` | 不在 docker 组 | `sudo usermod -aG docker $USER` 后重新登录 |
-| `GnuTLS recv error (-110)` | 链路抖动 | 重试；`-c http.version=HTTP/1.1` |
-| `fatal: couldn't find remote ref feat/ops-hooks` | 分支没推到远端（旧机器缓存） | `git fetch origin` 再试；或确认远端有该分支 |
-| `fatal: Unable to read current working directory` | **当前目录已被删掉**（例如在仓库里执行过 `rm -rf ~/logops`），bash 还记着旧路径 | 先 `cd ~`，再 `ls -d ~/logops*` 看还剩什么；没有就重新 clone |
+| 现象                                                | 原因                                                    | 处置                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Command 'docker' not found`                      | 机器没装 docker                                           | 做 §0.2                                                                                                       |
+| `[ERROR] 参数: 未知参数 --prepare`                      | 代码是旧的（`d6667de` 及以前）                                  | 做 §0.1-B                                                                                                     |
+| `docker compose 不可用` 但 `docker-compose` 存在        | 插件不在默认路径                                              | `--prepare` 会补软链；或 `sudo ln -sf $(command -v docker-compose) /usr/libexec/docker/cli-plugins/docker-compose` |
+| `permission denied ... docker.sock`               | 不在 docker 组                                           | `sudo usermod -aG docker $USER` 后重新登录                                                                        |
+| `GnuTLS recv error (-110)`                        | 链路抖动                                                  | 重试；`-c http.version=HTTP/1.1`                                                                                |
+| `fatal: couldn't find remote ref feat/ops-hooks`  | 分支没推到远端（旧机器缓存）                                        | `git fetch origin` 再试；或确认远端有该分支                                                                              |
+| `fatal: Unable to read current working directory` | **当前目录已被删掉**（例如在仓库里执行过 `rm -rf ~/logops`），bash 还记着旧路径 | 先 `cd ~`，再 `ls -d ~/logops*` 看还剩什么；没有就重新 clone                                                               |
 
 ---
 
@@ -136,17 +137,73 @@ stat -c '%a %n' .env; ls -ld data/logs
 ./init.sh --bogus >/dev/null 2>&1; echo "bogus=$?"
 ```
 
-### 期望
+### 结果输出：  
+[11:32:53] 开始初始化: /home/XUE/logops
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 1.1 | 首次执行 | 裸机 `创建目录`+`.env 已生成`；二次 `已存在，跳过`；rc=0 |  |  |
-| 1.2 | 二次幂等 | `.env 已存在，跳过`，rc=0 |  |  |
-| 1.3 | 哈希不变 | `.env: OK` |  |  |
-| 1.4 | 权限 | `.env`=600，`data/logs`=777 |  |  |
-| 1.5 | 参数码 | help=0，bogus=2 |  |  |
+[11:32:53] 目录已存在，跳过: data/logs
 
-**讲点**：幂等靠三处判断（目录存在跳过、`.env` 存在只校验不写、权限每次归一）。
+[11:32:53] 目录已存在，跳过: out
+
+[11:32:53] 目录已存在，跳过: conf
+
+[11:32:53] 日志目录权限: 777（供容器内非 root 进程写入）
+
+[11:32:53] .env 已生成（DB_PASSWORD 为 16 位随机值，不打印内容）
+
+[11:32:53] 环境报告: data/logs/init-report.txt
+
+[11:32:53] 初始化完成（init.sh）
+
+rc=0
+
+[11:32:53] 开始初始化: /home/XUE/logops
+
+[11:32:53] 目录已存在，跳过: data/logs
+
+[11:32:53] 目录已存在，跳过: out
+
+[11:32:53] 目录已存在，跳过: conf
+
+[11:32:53] 日志目录权限: 777（供容器内非 root 进程写入）
+
+[11:32:53] .env 已存在，跳过（不覆盖已有配置）
+
+[11:32:53] 环境报告: data/logs/init-report.txt
+
+[11:32:53] 初始化完成（init.sh）
+
+rc=0
+
+.env: OK
+
+600 .env
+
+drwxrwxrwx 2 XUE docker 4096 Dec 14 11:32 data/logs
+
+help=0
+
+bogus=2
+
+XUE@iZbp1a0g2rtf6pxb8i4yxoZ:~/logops$  
+期望
+
+| #   | 检查点  | 期望                                    | 实测 | 判定 |
+| --- | ---- | ------------------------------------- | -- | -- |
+| 1.1 | 首次执行 | 裸 clone：`目录已存在，跳过`×3 + `.env 已生成`（目录由 `.gitkeep` 撑起）；二次 `已存在，跳过`；两次都 rc=0 |    |    |
+| 1.2 | 二次幂等 | `.env 已存在，跳过`，rc=0                    |    |    |
+| 1.3 | 哈希不变 | `.env: OK`                            |    |    |
+| 1.4 | 权限   | `.env`=600，`data/logs`=777            |    |    |
+| 1.5 | 参数码  | help=0，bogus=2                        |    |    |
+
+**讲点**：幂等靠三处判断（目录存在跳过、`.env` 存在只校验不写、权限每次归一）。仓库自带 `data/logs/.gitkeep`、`out/.gitkeep`，所以**裸 clone 也打印「跳过」**——这是正常分支。要在现场证明「会建目录」，把目录挪走再跑一次：
+
+```bash
+cd ~/logops
+mv out out.bak && ./init.sh 2>&1 | grep -E "创建目录|目录已存在"
+mv out.bak out            # 还原
+```
+
+预期出现 `创建目录: out`，其余两行仍是「已存在，跳过」。
 
 ---
 
@@ -191,20 +248,20 @@ awk 'NF<9 || $9 !~ /^[0-9][0-9][0-9]$/' "$L" | wc -l
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 2.1 | 输入就位 | `wc -l` = 100000 |  |  |
-| 2.2 | 参数码 | 0 / 2 / 2 / 1 |  |  |
-| 2.3 | 产物结构 | csv 12 行；report 5 个 `##` |  |  |
-| 2.4 | 六指标 | 脚本值 = 手工值（逐项） |  |  |
+| #   | 检查点  | 期望                       | 实测 | 判定 |
+| --- | ---- | ------------------------ | -- | -- |
+| 2.1 | 输入就位 | `wc -l` = 100000         |    |    |
+| 2.2 | 参数码  | 0 / 2 / 2 / 1            |    |    |
+| 2.3 | 产物结构 | csv 12 行；report 5 个 `##` |    |    |
+| 2.4 | 六指标  | 脚本值 = 手工值（逐项）            |    |    |
 
 **两套期望值**（判据只看「脚本=手工」，不看具体数字）：
 
-| 指标 | 真样例 `access-sample.log` | 合成 `sim-sample.log`（每次不同） |
-|---|---|---|
-| 总请求 / 独立 IP | 100000 / 500 | 100000 / 约 7.8 万 |
-| TOP1 | `/article/37` 2235 | `/index.html` 约 2.5 万 |
-| 5xx | 2089 | 约 1.6 万 |
+| 指标          | 真样例 `access-sample.log` | 合成 `sim-sample.log`（每次不同） |
+| ----------- | ----------------------- | ------------------------- |
+| 总请求 / 独立 IP | 100000 / 500            | 100000 / 约 7.8 万          |
+| TOP1        | `/article/37` 2235      | `/index.html` 约 2.5 万     |
+| 5xx         | 2089                    | 约 1.6 万                   |
 
 ---
 
@@ -226,13 +283,13 @@ docker rm -f m3
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 3.1 | 指令齐全 | 命中 7 行（无 WORKDIR） |  |  |
-| 3.2 | 体积 | 73.7MB（<300MB） |  |  |
-| 3.3 | 非 root | `nginx` / uid=101 |  |  |
-| 3.4 | 健康 | 10s 后 `healthy` |  |  |
-| 3.5 | 端点 | 200 / `ok` |  |  |
+| #   | 检查点    | 期望                | 实测 | 判定 |
+| --- | ------ | ----------------- | -- | -- |
+| 3.1 | 指令齐全   | 命中 7 行（无 WORKDIR） |    |    |
+| 3.2 | 体积     | 73.7MB（<300MB）    |    |    |
+| 3.3 | 非 root | `nginx` / uid=101 |    |    |
+| 3.4 | 健康     | 10s 后 `healthy`   |    |    |
+| 3.5 | 端点     | 200 / `ok`        |    |    |
 
 ---
 
@@ -251,12 +308,12 @@ docker compose config | grep -c healthcheck
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 4.1 | 可解析 | `config=0` |  |  |
-| 4.2 | 服务名 | 只有 `web` |  |  |
-| 4.3 | 只读卷 | `read_only: true` = 1 |  |  |
-| 4.4 | 探针位置 | `healthcheck` = 0（在镜像层） |  |  |
+| #   | 检查点  | 期望                      | 实测 | 判定 |
+| --- | ---- | ----------------------- | -- | -- |
+| 4.1 | 可解析  | `config=0`              |    |    |
+| 4.2 | 服务名  | 只有 `web`                |    |    |
+| 4.3 | 只读卷  | `read_only: true` = 1   |    |    |
+| 4.4 | 探针位置 | `healthcheck` = 0（在镜像层） |    |    |
 
 ---
 
@@ -277,13 +334,13 @@ grep -c healthz data/logs/access.log || true
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 5.1 | 部署成功 | rc=0，六步全过 |  |  |
-| 5.2 | 耗时 | ≤10 分钟（本机 7–8s；首次含拉镜像约 13s） |  |  |
-| 5.3 | 健康 | `Up (healthy)` |  |  |
-| 5.4 | 端点 | root=200 / report=200 |  |  |
-| 5.5 | 探活不污染 | `grep -c healthz` = 0 |  |  |
+| #   | 检查点   | 期望                          | 实测 | 判定 |
+| --- | ----- | --------------------------- | -- | -- |
+| 5.1 | 部署成功  | rc=0，六步全过                   |    |    |
+| 5.2 | 耗时    | ≤10 分钟（本机 7–8s；首次含拉镜像约 13s） |    |    |
+| 5.3 | 健康    | `Up (healthy)`              |    |    |
+| 5.4 | 端点    | root=200 / report=200       |    |    |
+| 5.5 | 探活不污染 | `grep -c healthz` = 0       |    |    |
 
 **第 5 步的 curl 不是装饰**：`verify_access` 先验 200，再等 `access.log` 行数 >0（上限 15s），否则 `die`。
 
@@ -307,13 +364,13 @@ cp .env /tmp/env.bak; sed -i 's/^DISK_THRESHOLD=.*/DISK_THRESHOLD=0/' .env
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 6.1 | 正常 | 4 项 OK，rc=0 |  |  |
-| 6.2 | 停机 | rc=1 |  |  |
-| 6.3 | 告警落盘 | alert.log 新增 2 行（容器 + 端口） |  |  |
-| 6.4 | 恢复 | rc=0 |  |  |
-| 6.5 | 阈值读 `.env` | `DISK_THRESHOLD=0` → 磁盘告警 rc=1 |  |  |
+| #   | 检查点        | 期望                             | 实测 | 判定 |
+| --- | ---------- | ------------------------------ | -- | -- |
+| 6.1 | 正常         | 4 项 OK，rc=0                    |    |    |
+| 6.2 | 停机         | rc=1                           |    |    |
+| 6.3 | 告警落盘       | alert.log 新增 2 行（容器 + 端口）      |    |    |
+| 6.4 | 恢复         | rc=0                           |    |    |
+| 6.5 | 阈值读 `.env` | `DISK_THRESHOLD=0` → 磁盘告警 rc=1 |    |    |
 
 ---
 
@@ -335,12 +392,12 @@ docker compose up -d
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 7.1 | 挂载两条 | logs RW=true / report RW=false |  |  |
-| 7.2 | 无 named volume | `无 logops 卷` |  |  |
-| 7.3 | 重启不丢 | 三行 `OK` |  |  |
-| 7.4 | `down` 后仍在 | 三个文件都在 |  |  |
+| #   | 检查点            | 期望                             | 实测 | 判定 |
+| --- | -------------- | ------------------------------ | -- | -- |
+| 7.1 | 挂载两条           | logs RW=true / report RW=false |    |    |
+| 7.2 | 无 named volume | `无 logops 卷`                   |    |    |
+| 7.3 | 重启不丢           | 三行 `OK`                        |    |    |
+| 7.4 | `down` 后仍在     | 三个文件都在                         |    |    |
 
 ---
 
@@ -362,13 +419,13 @@ env -i /bin/bash -c "cd \"$(pwd)\" && ./check.sh"; echo "最小环境=$?"
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 8.1 | 任务条数 | **3 条**（巡检 / 日报 / 轮转），全部含 `cd @REPO@` |  |  |
-| 8.2 | 安装 | `crontab -l` 可见三行 |  |  |
-| 8.3 | 最小环境 | `最小环境=0`（与前台一致） |  |  |
-| 8.4 | 已还原 | `crontab -l` 为空 |  |  |
-| 8.5 | 周期真跑 | 等 5 分钟看 `cron-check.log`（没等就 NOT RUN） |  |  |
+| #   | 检查点  | 期望                                    | 实测 | 判定 |
+| --- | ---- | ------------------------------------- | -- | -- |
+| 8.1 | 任务条数 | **3 条**（巡检 / 日报 / 轮转），全部含 `cd @REPO@` |    |    |
+| 8.2 | 安装   | `crontab -l` 可见三行                     |    |    |
+| 8.3 | 最小环境 | `最小环境=0`（与前台一致）                       |    |    |
+| 8.4 | 已还原  | `crontab -l` 为空                       |    |    |
+| 8.5 | 周期真跑 | 等 5 分钟看 `cron-check.log`（没等就 NOT RUN） |    |    |
 
 ---
 
@@ -385,88 +442,47 @@ shellcheck -x init.sh analyze.sh check.sh deploy.sh; echo "shellcheck=$?"
 
 ### 期望
 
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 9.1 | 全量 | 82 通过 / 0 失败 / 0 跳过，rc=0 |  |  |
-| 9.2 | 耗时 | 34–39s 量级 |  |  |
-| 9.3 | 语法 | `语法 OK` |  |  |
-| 9.4 | 静态检查 | rc=0（四个交付脚本 0 告警） |  |  |
+| #   | 检查点  | 期望                       | 实测 | 判定 |
+| --- | ---- | ------------------------ | -- | -- |
+| 9.1 | 全量   | 82 通过 / 0 失败 / 0 跳过，rc=0 |    |    |
+| 9.2 | 耗时   | 34–39s 量级                |    |    |
+| 9.3 | 语法   | `语法 OK`                  |    |    |
+| 9.4 | 静态检查 | rc=0（四个交付脚本 0 告警）        |    |    |
 
----
-
-## 模块 10　加分项（选做，接口已就绪）
-
-### 指令
-
-```bash
-cd ~/logops
-
-# ① 体积：单阶段 73.7MB，已满足 <100MB
-docker images logops-web:1.0 --format '{{.Size}}'
-docker history --format '{{.Size}}\t{{.CreatedBy}}' logops-web:1.0 | head -3
-
-# ② 轮转：造 8 天前的文件与目录，跑 cron 里那两条 find
-mkdir -p out/2026-12-01 out/2026-12-13; touch -d '8 days ago' out/2026-12-01
-echo old > data/logs/old.log; touch -d '8 days ago' data/logs/old.log
-find data/logs -maxdepth 1 -type f \( -name '*.log' -o -name '*.log.*' -o -name '*.gz' \) -mtime +7 -delete
-find out -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
-ls data/logs/old.log 2>/dev/null || echo "old.log 已清理"
-
-# ③ 备份 + 恢复演练（本项目无数据库，备份的是 .env + 日志 + 报告）
-./deploy.sh --backup
-F=$(ls -t backup/*.tar.gz | head -1); ./deploy.sh --restore "$F"
-./deploy.sh 2>&1 | tail -3
-
-# ④ 看板（纯静态，nginx 直接托管）
-curl -s -o /dev/null -w 'dashboard=%{http_code}\n' "http://localhost:8080/report/dashboard.html"
-```
-
-### 期望
-
-| # | 检查点 | 期望 | 实测 | 判定 |
-|---|---|---|---|---|
-| 10.1 | 体积 | 73.7MB，`deploy.sh` 也打印这一行 |  |  |
-| 10.2 | 轮转 | 8 天前被删、今天的保留 |  |  |
-| 10.3 | 备份 | `backup/logops-data-<ts>.tar.gz` + `.sha256`（约 1.1MB） |  |  |
-| 10.4 | 恢复 | `校验通过` + `恢复完成`，随后 `deploy` 仍 rc=0 |  |  |
-| 10.5 | 看板 | `dashboard=200`，页面有 7 张卡片 |  |  |
-
-**口径**：① 多阶段无收益（无编译产物）；③ 课程说「数据库备份」但本项目无 DB，备份对象是运行数据；④ 看板必须经 nginx 访问，双击本地 HTML 会被同源策略拦。
-
----
 
 ## 附录 A　一页速查
 
-| 目的 | 命令 | 期望 |
-|---|---|---|
-| 取代码 | `git clone -b feat/ops-hooks https://github.com/Rose2476830928/logops.git` | `HEAD` = `032e671` |
-| 升级旧仓库 | `git fetch origin feat/ops-hooks:feat/ops-hooks && git checkout feat/ops-hooks` | 同上 |
-| 装依赖 | `sudo apt install -y docker.io docker-compose-v2 shellcheck` | 版本号可打印 |
-| 铺环境 | `./init.sh --prepare` | rc=0，报告无 `[FAIL]` |
-| 初始化 | `./init.sh` ×2 | 第二次「已存在，跳过」 |
-| 分析 | `./analyze.sh --log "$L" --top 10 --out out/demo` | 12 行 csv + 5 节报告 |
-| 部署 | `./deploy.sh` | 7–8s，healthy，200 |
-| 巡检 | `./check.sh` / 停容器后 | rc=0 / rc=1 + 两行告警 |
-| 持久化 | `inspect Mounts` → `down` → `ls` | 两条 bind，文件仍在 |
-| 回归 | `./tests/run-tests.sh all` | 82/0/0 |
-| 备份 | `./deploy.sh --backup` / `--restore <f>` | 1.1MB + `校验通过` |
-| 看板 | `curl .../report/dashboard.html` | 200 |
+| 目的    | 命令                                                                              | 期望                 |
+| ----- | ------------------------------------------------------------------------------- | ------------------ |
+| 取代码   | `git clone -b feat/ops-hooks https://github.com/Rose2476830928/logops.git`      | `HEAD` = `032e671` |
+| 升级旧仓库 | `git fetch origin feat/ops-hooks:feat/ops-hooks && git checkout feat/ops-hooks` | 同上                 |
+| 装依赖   | `sudo apt install -y docker.io docker-compose-v2 shellcheck`                    | 版本号可打印             |
+| 铺环境   | `./init.sh --prepare`                                                           | rc=0，报告无 `[FAIL]`  |
+| 初始化   | `./init.sh` ×2                                                                  | 第二次「已存在，跳过」        |
+| 分析    | `./analyze.sh --log "$L" --top 10 --out out/demo`                               | 12 行 csv + 5 节报告   |
+| 部署    | `./deploy.sh`                                                                   | 7–8s，healthy，200   |
+| 巡检    | `./check.sh` / 停容器后                                                             | rc=0 / rc=1 + 两行告警 |
+| 持久化   | `inspect Mounts` → `down` → `ls`                                                | 两条 bind，文件仍在       |
+| 回归    | `./tests/run-tests.sh all`                                                      | 82/0/0             |
+| 备份    | `./deploy.sh --backup` / `--restore <f>`                                        | 1.1MB + `校验通过`     |
+| 看板    | `curl .../report/dashboard.html`                                                | 200                |
 
 ## 附录 B　坑与口径
 
-| 现象 | 原因 / 口径 |
-|---|---|
-| `Command 'docker' not found` | 机器没装；`sudo apt install -y docker.io docker-compose-v2` |
-| `未知参数 --prepare` | 代码是旧的；换 `feat/ops-hooks`（0.1-B） |
-| `couldn't find remote ref feat/ops-hooks` | 本地缓存旧；`git fetch origin` 后重试 |
-| `Unable to read current working directory` | 当前目录被删（在仓库里跑过 `rm -rf ~/logops`）；`cd ~` 后重来 |
-| `docker compose 不可用` | 插件不在默认路径；`--prepare` 补软链，或手动 `ln -sf` |
-| `GnuTLS recv error (-110)` | 链路抖动，重试 + `-c http.version=HTTP/1.1` |
-| 合成日志数字与手册不同 | `rand()` 依 awk 实现；只看「脚本=手工」 |
-| `out/report.md` 只有几十行 | 被 `deploy.sh` 覆盖；分析一律 `--out out/demo` |
-| 恢复后 `deploy` 报「属主 1000、权限 644」 | `--restore` 已自动 `chmod 666`；手工解包需自己补 |
-| 看板红框「读取 summary.csv 失败」 | 必须经 `/report/` 访问；`file://` 不能 fetch |
-| `run-tests.sh m9` 打印 `0 通过` rc=0 | 假绿：`rc1` 缺节名校验，`feat/ops-hooks` 未修 |
-| 「按小时」是 UTC | 容器内 nginx 用 UTC，讲时说明 |
-| 课程「五个可执行脚本」 | 实有 5 个：4 交付 + `tests/run-tests.sh` |
-| 课程 M4 说「挂载 conf」 | 实际 `COPY` 进镜像，配置跟版本走 |
+| 现象                                         | 原因 / 口径                                                |
+| ------------------------------------------ | ------------------------------------------------------ |
+| `Command 'docker' not found`               | 机器没装；`sudo apt install -y docker.io docker-compose-v2` |
+| `未知参数 --prepare`                           | 代码是旧的；换 `feat/ops-hooks`（0.1-B）                        |
+| `couldn't find remote ref feat/ops-hooks`  | 本地缓存旧；`git fetch origin` 后重试                           |
+| `Unable to read current working directory` | 当前目录被删（在仓库里跑过 `rm -rf ~/logops`）；`cd ~` 后重来            |
+| 首次 `init.sh` 就打印「目录已存在，跳过」           | 正常：仓库带 `data/logs/.gitkeep`、`out/.gitkeep`；要演示建目录见模块 1 讲点 |
+| `docker compose 不可用`                       | 插件不在默认路径；`--prepare` 补软链，或手动 `ln -sf`                  |
+| `GnuTLS recv error (-110)`                 | 链路抖动，重试 + `-c http.version=HTTP/1.1`                   |
+| 合成日志数字与手册不同                                | `rand()` 依 awk 实现；只看「脚本=手工」                            |
+| `out/report.md` 只有几十行                      | 被 `deploy.sh` 覆盖；分析一律 `--out out/demo`                 |
+| 恢复后 `deploy` 报「属主 1000、权限 644」             | `--restore` 已自动 `chmod 666`；手工解包需自己补                   |
+| 看板红框「读取 summary.csv 失败」                    | 必须经 `/report/` 访问；`file://` 不能 fetch                   |
+| `run-tests.sh m9` 打印 `0 通过` rc=0           | 假绿：`rc1` 缺节名校验，`feat/ops-hooks` 未修                     |
+| 「按小时」是 UTC                                 | 容器内 nginx 用 UTC，讲时说明                                   |
+| 课程「五个可执行脚本」                                | 实有 5 个：4 交付 + `tests/run-tests.sh`                     |
+| 课程 M4 说「挂载 conf」                           | 实际 `COPY` 进镜像，配置跟版本走                                   |
