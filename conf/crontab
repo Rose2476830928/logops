@@ -17,3 +17,7 @@ PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 # 每天 01:05 出一次日报（D-11 仍为 OPEN，按建议值挂上，合并前需落表）
 5 1 * * * cd @REPO@ && ./analyze.sh --log data/logs/access.log --out out/$(date +\%F) >> data/logs/cron-report.log 2>&1
+
+# 每天 01:10 轮转：删 7 天前的运行日志与按天报告目录（保留最近 7 天）
+# 容器自身日志由 compose 的 logging(max-size/max-file) 负责，这里只管 bind 挂载里的文件
+10 1 * * * cd @REPO@ && find data/logs -maxdepth 1 -type f \( -name '*.log' -o -name '*.log.*' -o -name '*.gz' \) -mtime +7 -delete >> data/logs/cron-rotate.log 2>&1; find out -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + >> data/logs/cron-rotate.log 2>&1

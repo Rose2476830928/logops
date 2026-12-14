@@ -30,13 +30,17 @@ die()  { printf '[ERROR] %s: %s\n' "$1" "${2:-}" >&2; exit 1; }
 
 usage() {
     cat <<'EOF'
-用法: ./deploy.sh
+用法: ./deploy.sh [--backup | --restore <备份文件>]
 
-无可选参数。六步：前置校验 → compose build → up -d → 等 healthy（≤90s）
+无参数：六步部署 —— 前置校验 → compose build → up -d → 等 healthy（≤90s）
 → 触发一次访问并等 access.log 落盘 → analyze.sh 出报告 → 打印访问地址。
 退出码: 0 成功 / 1 某步失败 / 2 参数错误
 
-  -h, --help   显示本帮助并退出
+  -h, --help          显示本帮助并退出
+      --backup        只做数据备份：.env + data/logs + out 打成 tar.gz，附 .sha256
+      --restore <文件>  从备份恢复（会先自动备份当前数据，再校验并解包）
+
+说明：本项目没有数据库，所以"全量备份"的对象是 .env、日志与报告；恢复演练同口径。
 EOF
 }
 
@@ -116,6 +120,8 @@ build_image() {
     if ! docker compose build; then
         die "构建" "镜像构建失败，已保留原有容器（未执行 down/stop）"
     fi
+    # 体积对所有镜像都打印：多阶段构建的收益就是拿这个数对比出来的
+    log "   镜像体积: $(docker images "logops-web:${IMAGE_TAG}" --format '{{.Size}}' | head -1)"
     end_step "构建"
 }
 
@@ -176,10 +182,75 @@ run_analyze() {
     end_step "分析"
 }
 
+# 看板是纯静态页：直接 fetch 同目录的 summary.csv，不需要后端、不新增服务
+publish_dash() {
+    [[ -f "$REPO_ROOT/conf/dashboard.html" ]] || return 0
+    # out 在容器里是只读挂载，这里由宿主机写文件，容器只负责把它发出去
+    if cp "$REPO_ROOT/conf/dashboard.html" "$OUT_DIR/dashboard.html" 2>/dev/null; then
+        log "   看板: /report/dashboard.html"
+    else
+        log "   [WARN] 看板复制失败（out 不可写？），跳过"
+    fi
+}
+
+backup_data() {
+    local ts dst base
+    ts="$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$REPO_ROOT/backup"
+    dst="$REPO_ROOT/backup/logops-data-${ts}.tar.gz"
+    base="$(basename "$dst")"
+    [[ -d "$REPO_ROOT/data/logs" || -d "$REPO_ROOT/out" ]] \
+        || die "备份" "没有可备份的数据（data/logs 与 out 都不存在）"
+    # 只打三类：配置、日志、报告；容器镜像与 compose 状态不进备份（可由代码重建）
+    tar -czf "$dst" -C "$REPO_ROOT" .env data/logs out 2>/dev/null \
+        || die "备份" "打包失败：$dst"
+    ( cd "$REPO_ROOT/backup" && sha256sum "$base" > "${base}.sha256" )
+    log "备份完成: backup/${base}（$(du -h "$dst" | cut -f1)）"
+    log "校验文件: backup/${base}.sha256"
+    log "恢复演练: ./deploy.sh --restore backup/${base}"
+}
+
+restore_data() {
+    local f="$1" base
+    [[ -n "$f" ]] || die "参数" "--restore 需要一个备份文件路径"
+    [[ -f "$f" ]] || die "恢复" "备份文件不存在：$f"
+    base="$(basename "$f")"
+    # 先自备份：恢复错了还能回到恢复前
+    log "恢复前先备份当前数据"
+    backup_data >/dev/null || log "   [WARN] 当前数据为空，跳过自备份"
+    if [[ -f "$f.sha256" ]]; then
+        ( cd "$(dirname "$f")" && sha256sum -c "${base}.sha256" ) \
+            || die "恢复" "校验失败：${base}.sha256 与文件不匹配"
+        log "校验通过: ${base}.sha256"
+    else
+        log "   [WARN] 没有 ${base}.sha256，跳过校验（不推荐）"
+    fi
+    tar -xzf "$f" -C "$REPO_ROOT" || die "恢复" "解包失败：$f"
+    # 解包后的属主是"执行恢复的人"，容器内 uid101 不一定能写；
+    # 不归一权限，下一次部署会被前置校验拦下（这正是它该拦的）
+    chmod 777 "$LOG_DIR" 2>/dev/null || true
+    local g
+    for g in "$LOG_DIR/access.log" "$LOG_DIR/error.log"; do
+        [[ -e "$g" ]] && chmod 666 "$g" 2>/dev/null || true
+    done
+    log "恢复完成: .env / data/logs / out 已回滚（日志权限已归一）"
+    log "复核: wc -l data/logs/*.log; ls out/"
+}
+
 main() {
     if [[ $# -gt 0 ]]; then
         case "$1" in
             -h|--help) usage; exit 0 ;;
+            --backup) load_env 2>/dev/null || true; backup_data; exit 0 ;;
+            --restore) shift
+                if [[ $# -lt 1 ]]; then
+                    printf '[ERROR] 参数: --restore 需要备份文件路径\n' >&2
+                    usage
+                    exit 2
+                fi
+                load_env 2>/dev/null || true
+                restore_data "$1"
+                exit 0 ;; 
             *) printf '[ERROR] 参数: 未知参数 %s\n' "$1" >&2; usage; exit 2 ;;
         esac
     fi
@@ -191,9 +262,11 @@ main() {
     wait_healthy
     verify_access
     run_analyze
+    publish_dash
     log "部署完成，总用时 $((SECONDS - total_start))s"
     printf '访问地址: http://localhost:%s/\n' "$WEB_PORT"
     printf '报告地址: http://localhost:%s/report/\n' "$WEB_PORT"
+    printf '看板地址: http://localhost:%s/report/dashboard.html\n' "$WEB_PORT"
     exit 0
 }
 

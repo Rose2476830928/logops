@@ -29,5 +29,9 @@ Thumbs.db
 data/db/
 *.pid
 
+# ---- 备份产物（deploy.sh --backup 生成，含 .env 与日志，一律不入库）----
+backup/
+.prepare-backup/
+
 # ---- 课程原始材料（内容已转录进 docs/requirements.md，原件不入库）----
 qimo/

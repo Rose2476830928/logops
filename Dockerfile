@@ -7,6 +7,18 @@
 #
 # 非 root 的三处配套改动（见 conf/nginx.conf 顶部注释）：
 #   listen 8080、pid 放 /tmp、temp_path 放 /tmp
+#
+# 【多阶段构建：本项目用不上，但接口留在这里】
+#   多阶段的收益来自"编译产物 → 运行镜像"的裁剪；本项目没有编译步骤，
+#   只有一次 COPY 与两个 RUN，单阶段已是 73.7MB（< 100MB 的要求已满足）。
+#   若答辩要求"演示多阶段"，把下面 FROM 与最终 FROM 之间插入构建阶段即可，例如：
+#       FROM alpine:3.20 AS build
+#       RUN apk add --no-cache gzip && ...        # 任何构建期工具都关在这个阶段
+#       FROM nginx:1.27-alpine
+#       COPY --from=build /out/dashboard.html /usr/share/nginx/html/
+#   度量方式：docker images logops-web:1.0 --format '{{.Size}}'，
+#   层来源：docker history --format '{{.Size}}\t{{.CreatedBy}}' logops-web:1.0
+#   （deploy.sh 第 2 步现在会把体积打进日志，便于前后对比）
 
 FROM nginx:1.27-alpine
 
