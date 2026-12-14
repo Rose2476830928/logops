@@ -1,5 +1,12 @@
 # AGENTS.md — logops
 
+## 权威顺序（2026-12-14）
+
+1. **唯一标准**：`qimo/《Unix与Linux系统》课程设计（Shell与Docker）.docx`（课程原件，不入库）。任何冲突以它为准，验收按它打分。
+2. `docs/requirements.md` = 该 docx 的逐节转录，仅作检索索引；与 docx 冲突时以 docx 为准。
+3. `docs/PROJECT_SPEC.md`、`docs/risks.md` 只约束**接口事实**（字段/口径/端口/退出码/已知风险）；其余内容冲突时以 docx 为准。
+4. **其余全部 md / 手册 / 教程 / 过程记录（含此前的测试手册、ppt-material、测试记录）均为 agent 撰写，可推翻**，不作为验收依据。演示以 docx 要求 + 本仓库可运行性为准。
+
 一键交付的日志分析服务：bash 脚本 + nginx 容器，覆盖 初始化 → 分析 → 部署 → 巡检。给组内成员与 agent 用。
 
 ## 技术栈与运行时

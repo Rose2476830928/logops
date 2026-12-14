@@ -217,13 +217,55 @@ check_image() {
         return 0
     fi
     if [[ "$OFFLINE" == 1 ]]; then
-        p_warn "镜像: 缺 $img（离线不清求）；请 docker load -i nginx-1.27-alpine.tgz"
+        p_warn "镜像: 缺 $img（离线不拉取）；请 docker load -i nginx-1.27-alpine.tgz"
         return 0
     fi
     if docker pull "$img" >/dev/null 2>&1; then
         p_ok "镜像: $img 拉取成功"
+        return 0
+    fi
+    # 拉取失败九成是 DNS 被污染：registry-1.docker.io 解析到假 IP，脚本救不了网络
+    local dns
+    dns="$(getent hosts registry-1.docker.io 2>/dev/null | awk '{print $1; exit}' || true)"
+    p_warn "镜像: 拉取失败（registry-1.docker.io 解析到 ${dns:-未知}）"
+    if [[ -n "${REGISTRY_MIRROR:-}" ]]; then
+        configure_mirror || true
+        if docker pull "$img" >/dev/null 2>&1; then
+            p_ok "镜像: 经加速器拉取成功（$REGISTRY_MIRROR）"
+            return 0
+        fi
+        p_warn "镜像: 配了加速器仍失败，检查 ${REGISTRY_MIRROR} 是否可用"
+        return 0
+    fi
+    p_warn "三条修复路径（任选一条，然后重跑 ./init.sh --prepare）："
+    p_warn "  1) 配加速器：REGISTRY_MIRROR=https://<你的ID>.mirror.aliyuncs.com ./init.sh --prepare"
+    p_warn "  2) 换 DNS：  sudo sh -c 'echo nameserver 223.5.5.5 > /etc/resolv.conf'"
+    p_warn "  3) 带镜像：  别的机器 docker save nginx:1.27-alpine | gzip > nginx.tgz，这里 docker load -i nginx.tgz"
+}
+
+configure_mirror() {
+    # 只在 /etc/docker/daemon.json 不存在时写入，避免覆盖别人的配置
+    local f=/etc/docker/daemon.json run=()
+    if [[ -e "$f" ]]; then
+        p_warn "已存在 $f，不自动改写。请手动加入：\"registry-mirrors\": [\"$REGISTRY_MIRROR\"] 后 sudo systemctl restart docker"
+        return 1
+    fi
+    if [[ "$EUID" -eq 0 ]]; then
+        run=()
+    elif sudo -n true 2>/dev/null; then
+        run=(sudo -n)
     else
-        p_warn "镜像: 拉取失败；构建时会重试，离线请 docker load -i nginx-1.27-alpine.tgz"
+        p_warn "写 $f 需要 root 或免密 sudo，请手动执行上面的第 1 条"
+        return 1
+    fi
+    "${run[@]}" mkdir -p /etc/docker
+    printf '{\n  "registry-mirrors": ["%s"]\n}\n' "$REGISTRY_MIRROR" | "${run[@]}" tee "$f" >/dev/null
+    "${run[@]}" systemctl daemon-reload 2>/dev/null || true
+    if "${run[@]}" systemctl restart docker 2>/dev/null; then
+        p_ok "已写入 $f 并重启 docker（mirror: $REGISTRY_MIRROR）"
+    else
+        p_warn "已写入 $f，但重启 docker 失败：请手动 sudo systemctl restart docker"
+        return 1
     fi
 }
 

@@ -35,3 +35,18 @@ backup/
 
 # ---- 课程原始材料（内容已转录进 docs/requirements.md，原件不入库）----
 qimo/
+
+# ---- 过程/协作文档与手册（agent 产物，可推翻，不入库；唯一标准见 AGENTS.md 权威顺序）----
+docs/team/
+docs/module-notes/
+docs/collaboration.md
+docs/collaboration-v2.1.md
+docs/implementation-guide.md
+docs/workflow.md
+docs/*.docx
+*test-manual*.md
+*测试手册*.md
+
+# ---- 镜像包：仅放行随仓库分发的 nginx 基础镜像 ----
+*.tgz
+!docker/nginx-1.27-alpine.tgz
