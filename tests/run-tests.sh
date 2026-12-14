@@ -325,7 +325,14 @@ if want m5; then
     [[ -f conf/crontab ]]
     assert_eq "conf/crontab 存在" 0 "$?"
     # 只数可执行行：注释里的安装示例也含 @REPO@，数总数会把文档当实现
-    assert_eq "crontab 两条任务都用 @REPO@ 占位" 2 "$(grep -cE '^[0-9*].*cd @REPO@ &&' conf/crontab 2>/dev/null)"
+    # 断言的是"每条任务都用 @REPO@ 占位"，不是"恰好两条"：新增轮转任务不该让用例失败
+    CRON_TASKS="$(grep -cE '^[0-9*]' conf/crontab 2>/dev/null || true)"
+    CRON_REPO="$(grep -cE '^[0-9*].*cd @REPO@ &&' conf/crontab 2>/dev/null || true)"
+    if [[ "$CRON_TASKS" -ge 2 && "$CRON_TASKS" == "$CRON_REPO" ]]; then
+        ok "crontab 每条任务都用 @REPO@ 占位（${CRON_TASKS} 条）"
+    else
+        bad "crontab 每条任务都用 @REPO@ 占位" "≥2 条且全部含 cd @REPO@" "任务 ${CRON_TASKS} 条，含占位 ${CRON_REPO} 条"
+    fi
     assert_eq "crontab 日报行的 % 已转义" 1 "$(grep -c 'date +\\%F' conf/crontab 2>/dev/null)"
 
     if ! docker info >/dev/null 2>&1; then
